@@ -3,7 +3,6 @@ cd "$KERNEL_DIR"
 
 # Export kernel patches
 echo "-- Exporting device patches..."
-LTO_PATCH="https://github.com/TheSillyOk/kernel_ls_patches/raw/refs/heads/master/fix_lto.patch"
 DTBO_PATCH1="https://github.com/xiaomi-sm6150/android_kernel_xiaomi_sm6150/commit/e517bc363a19951ead919025a560f843c2c03ad3.patch"
 DTBO_PATCH2="https://github.com/xiaomi-sm6150/android_kernel_xiaomi_sm6150/commit/a62a3b05d0f29aab9c4bf8d15fe786a8c8a32c98.patch"
 DTBO_PATCH3="https://github.com/xiaomi-sm6150/android_kernel_xiaomi_sm6150/commit/4b89948ec7d610f997dd1dab813897f11f403a06.patch"
@@ -16,7 +15,6 @@ QCA_ENUM_PATCH="https://github.com/riarumoda/android_kernel_xiaomi_sm6150/commit
 
 # Apply device specific patches
 echo "-- Applying patches..."
-apply_patches "$LTO_PATCH"
 apply_patches "$DTBO_PATCH1"
 apply_patches "$DTBO_PATCH2"
 apply_patches "$DTBO_PATCH3"
