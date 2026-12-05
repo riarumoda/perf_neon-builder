@@ -74,6 +74,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SDM660) | Samsung Galaxy A9 (2018) (a9y18qlte) | Android 15 ~ Android 17 |
 | MIUI (SM6150) | Redmi Note 10 Pro/Pro Max (sweet) | Android 11 ~ Android 17 |
 | LineageOS (SM7325) | Samsung Galaxy A52s 5G (a52sxq), Samsung Galaxy A73 (a73xq), Samsung Galaxy M52 (m52xq) | Android 13 ~ Android 17 |
+| LineageOS (SM8150) | OnePlus 7T Pro (hotdog), OnePlus 7T (hotdogb) | Android 13 ~ Android 17 |
 | BoneMachine (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 13 ~ Android 17 |
 
 **Notes**   
