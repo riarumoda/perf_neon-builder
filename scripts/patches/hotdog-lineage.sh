@@ -29,6 +29,7 @@ echo "-- Getting rid of the dirty flag..."
 sed -i "s/printf '%s' -dirty/:/g" scripts/setlocalversion
 echo "-- Disabling IKHeaders..."
 sed -i 's/CONFIG_IKHEADERS=y/# CONFIG_IKHEADERS is not set/g' $FINAL_DEFCONFIG
+sed -i 's/^CONFIG_QCA_CLD_WLAN=m$/CONFIG_QCA_CLD_WLAN=y/' "$FINAL_DEFCONFIG"
 
 # tune default configs
 echo "-- Tuning default configs..."
