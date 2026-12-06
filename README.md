@@ -45,6 +45,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SDM660) | ✅ w/ SUSFS | ✅ | ✅ | ✅ |
 | MIUI (SM6150) | ✅ w/ SUSFS | ✅ | ✅ | 🟡 |
 | LineageOS (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
+| LineageOS (SM8150) | ✅ w/ SUSFS | ✅ | ✅ | ✅ |
 | BoneMachine (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
    
 **File Namings**   
