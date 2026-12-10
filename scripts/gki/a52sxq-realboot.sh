@@ -49,6 +49,11 @@ else
         fail "could not install rustc $RUST_VERSION"
 fi
 rustup default "$RUST_VERSION" &> /dev/null || fail "could not select rustc $RUST_VERSION"   # rustfmt/cargo proxies on PATH
+# rustup toolchain install can skip --component in a fresh RUSTUP_HOME: add rust-src
+# (the kernel's Rust needs core's source) and rustfmt explicitly, and check.
+rustup component add --toolchain "$RUST_VERSION" rust-src rustfmt &> /dev/null || fail "could not add rust-src/rustfmt"
+[ -f "$(rustup run "$RUST_VERSION" rustc --print sysroot)/lib/rustlib/src/rust/library/core/src/lib.rs" ] ||
+    fail "rust-src missing for rustc $RUST_VERSION"
 RUSTBIN="$(dirname "$(rustup which --toolchain "$RUST_VERSION" rustc)")"
 BINDGEN="$TC/bindgen/bin/bindgen"
 if [ "$("$BINDGEN" --version 2>/dev/null)" = "bindgen $BINDGEN_VERSION" ]; then
@@ -190,6 +195,12 @@ if [ "$BUILD_STATUS" -ne 0 ]; then
     cp out/gki/.config ../final.config 2>/dev/null
     fail "kernel build failed"
 fi
+
+# gki_defconfig builds with Rust (CONFIG_RUST=y, binder's Rust driver): Kconfig
+# drops it silently when rustc, bindgen or rust-src is unusable, so check.
+cp out/gki/.config ../final.config
+grep -q '^CONFIG_RUST=y' out/gki/.config ||
+    fail "CONFIG_RUST is off in out/gki/.config (Rust toolchain not usable: scripts/rust_is_available.sh)"
 
 # --- boot, vendor_boot and dtbo (realboot) ----------------------------------
 echo "-- Building boot, vendor_boot and dtbo images..."
