@@ -87,7 +87,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 - LineageOS (SM6150) & CrDroid (SM6150) can also be used on RANDOMSCAPE/MINKAN ROM Builds.   
 - LineageOS (SM6125) & LineageOS (SM7325) kernel might run on PixelOS for the respective device.
 - Mi-Thorium and SouthWest-NG kernels doesn't have any OS constraints.   
-- LineageOS 6.12 GKI (SM7325) only replaces the kernel inside your current boot image, so it needs a ROM that already runs the 6.12 port; it will not boot on 5.4 based ROMs.
+- LineageOS 6.12 GKI (SM7325) only replaces the kernel inside your current boot image, so it needs a ROM that already runs the 6.12 port; it will not boot on 5.4 based ROMs. It also installs the `neon_bpf_kver` KernelSU module, which removes the ROM's `ro.bpf.kver_override` (the 5.10 spoof for 5.4 kernels) at boot, only while a 6.x kernel is running. `/product` is never modified: going back to stock boot or a 5.4 kernel brings the override back without doing anything, and you can remove the leftover module from the KernelSU manager.
 - Legacy label on SouthWest-NG is used to boot A16 and older OS with kernel 4.19 inside of it, without dynamic partition. Main is used to boot Android 17 and newer whether it's partition being dynamic or not.
 - Don't forget to flash appender after flashing the kernel if you're using bootloader bypass exploit on MSM8937 devices.
 - On MIUI (SM6150), BPF Spoofed Build can be used to boots up HyperOS2 Android 15 and up, meanwhile for Stock ROMs & Ported MIUI 14/HyperOS 1 Android 13/14 you can use the Non-BPF Spoofed Build.

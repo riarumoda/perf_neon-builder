@@ -288,6 +288,19 @@ if [[ "$IS_ANYKERNEL3" == "true" ]]; then
         sed -i "s/device.name1=sweet/device.name1=$DEVICE_1/" AnyKernel3/anykernel.sh
         sed -i "s/device.name2=sweetin/device.name2=$DEVICE_2/" AnyKernel3/anykernel.sh
     fi
+    # AK3_KSU_MODULES (device conf): KernelSU module dirs the zip installs to /data/adb/modules
+    if [ -n "$AK3_KSU_MODULES" ]; then
+        echo "-- Adding KernelSU modules to AnyKernel3..."
+        mkdir -p AnyKernel3/ksu_modules
+        for mod_dir in $AK3_KSU_MODULES; do
+            mod_id=$(sed -n 's/^id=//p' "$mod_dir/module.prop")
+            [ -n "$mod_id" ] || { echo "-- ERROR: no id in $mod_dir/module.prop"; exit 1; }
+            echo "   -> $mod_id"
+            cp -r "$mod_dir" "AnyKernel3/ksu_modules/$mod_id"
+        done
+        grep -q '^write_boot;$' AnyKernel3/anykernel.sh || { echo "-- ERROR: write_boot; not found in anykernel.sh"; exit 1; }
+        sed -i '/^write_boot;$/r scripts/external/ak3-ksu-modules.sh' AnyKernel3/anykernel.sh
+    fi
     echo "-- Updating kernel build type..."
     sed -i "s/KERNEL_BUILD_TYPE=\"Weekly\"/KERNEL_BUILD_TYPE=\"$BUILD_TYPE\"/" AnyKernel3/anykernel.sh
     echo "-- Zipping AnyKernel3 package..."
