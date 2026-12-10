@@ -47,6 +47,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
 | LineageOS (SM8150) | ✅ w/ SUSFS | ✅ | ✅ | ✅ |
 | BoneMachine (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
+| LineageOS 6.12 GKI (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
    
 **File Namings**   
 `neon-<OS/KernelName>-<DeviceName>-<Platform>-<BuildDate>.zip`   
@@ -77,6 +78,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SM7325) | Samsung Galaxy A52s 5G (a52sxq), Samsung Galaxy A73 (a73xq), Samsung Galaxy M52 (m52xq) | Android 13 ~ Android 17 |
 | LineageOS (SM8150) | OnePlus 7 Pro (guacamole), OnePlus 7 (guacamoleb), OnePlus 7T Pro (hotdog), OnePlus 7T (hotdogb) | Android 13 ~ Android 17 |
 | BoneMachine (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 13 ~ Android 17 |
+| LineageOS 6.12 GKI (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 16 ~ Android 17 |
 
 **Notes**   
 - Looking for davinci? I moved davinci support from here to [Nebula Kernel Builder](https://github.com/Drsexo/davinci_kernel) instead.
@@ -85,6 +87,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 - LineageOS (SM6150) & CrDroid (SM6150) can also be used on RANDOMSCAPE/MINKAN ROM Builds.   
 - LineageOS (SM6125) & LineageOS (SM7325) kernel might run on PixelOS for the respective device.
 - Mi-Thorium and SouthWest-NG kernels doesn't have any OS constraints.   
+- LineageOS 6.12 GKI (SM7325) only replaces the kernel inside your current boot image, so it needs a ROM that already runs the 6.12 port; it will not boot on 5.4 based ROMs.
 - Legacy label on SouthWest-NG is used to boot A16 and older OS with kernel 4.19 inside of it, without dynamic partition. Main is used to boot Android 17 and newer whether it's partition being dynamic or not.
 - Don't forget to flash appender after flashing the kernel if you're using bootloader bypass exploit on MSM8937 devices.
 - On MIUI (SM6150), BPF Spoofed Build can be used to boots up HyperOS2 Android 15 and up, meanwhile for Stock ROMs & Ported MIUI 14/HyperOS 1 Android 13/14 you can use the Non-BPF Spoofed Build.
@@ -135,3 +138,5 @@ You can install different KernelSU Manager with BakaSU kernel drivers. This is c
 - [crdroidandroid](https://github.com/crdroidandroid) for kernel sources.   
 - [pix106](https://github.com/pix106) for kernel sources.   
 - [bone-machine](https://github.com/bone-machine) for kernel sources.   
+- [isaiahscape](https://github.com/isaiahscape) for the SM7325 6.12 kernel sources.   
+- [simonpunk](https://gitlab.com/simonpunk/susfs4ksu) for GKI SUSFS patches.   
