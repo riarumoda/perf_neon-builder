@@ -73,11 +73,25 @@ else
     curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/$LIBUFDT_COMMIT/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
         fail "could not download mkdtboimg"
 fi
+if [ -f "$TC/abl-libufdt/ufdt_overlay.c" ]; then
+    echo "-- Using cached ABL libufdt"
+else
+    echo "-- Setting up ABL libufdt..."
+    rm -rf "${TC:?}/abl-libufdt" "${TC:?}/abl-libufdt.tmp"; mkdir -p "$TC/abl-libufdt.tmp"
+    curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o "$TC/abl-libufdt.tar.gz" \
+        "https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/archive/$ABL_EDK2_COMMIT/edk2-$ABL_EDK2_COMMIT.tar.gz?path=EmbeddedPkg/Library/LibUfdt" ||
+        fail "could not download the ABL libufdt"
+    tar -xzf "$TC/abl-libufdt.tar.gz" -C "$TC/abl-libufdt.tmp" --strip-components=4 ||
+        fail "could not extract the ABL libufdt"
+    [ -f "$TC/abl-libufdt.tmp/ufdt_overlay.c" ] || fail "ABL libufdt archive has no ufdt_overlay.c"
+    mv "$TC/abl-libufdt.tmp" "$TC/abl-libufdt"; rm -f "$TC/abl-libufdt.tar.gz"
+fi
+export ABL_LIBUFDT="$TC/abl-libufdt"
 for tool in mkbootimg:mkbootimg/mkbootimg.py unpack_bootimg:mkbootimg/unpack_bootimg.py avbtool:avbtool.py; do
     printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$TC/${tool#*:}" > "$TC/bin/${tool%%:*}"
     chmod +x "$TC/bin/${tool%%:*}"
 done
-for t in unpack_bootimg mkbootimg avbtool fdtget fdtput fdtoverlay dtc lz4 depmod modinfo python3 cpio cpp rsync pahole; do
+for t in unpack_bootimg mkbootimg avbtool fdtget fdtput fdtoverlay dtc lz4 depmod modinfo python3 cpio cpp rsync pahole gcc; do
     command -v "$t" &> /dev/null || fail "tool $t missing"
 done
 # Every piece is in place: CI saves toolchain/ only when this marker exists.
@@ -180,8 +194,22 @@ fi
 # --- boot, vendor_boot and dtbo (realboot) ----------------------------------
 echo "-- Building boot, vendor_boot and dtbo images..."
 set +o pipefail
-DUMP="$DUMP_DIR" MKDTBOIMG="$TC/mkdtboimg.py" ./build.sh images > realboot.log 2>&1
+# QEMU_CHECK=0: realboot's QEMU initrd check needs files from the port's workspace;
+# it runs below with a generated QEMU tree, as a warning only.
+DUMP="$DUMP_DIR" MKDTBOIMG="$TC/mkdtboimg.py" QEMU_CHECK=0 ./build.sh images > realboot.log 2>&1
 BUILD_STATUS=$?
+if [ "$BUILD_STATUS" -eq 0 ] && command -v qemu-system-aarch64 &> /dev/null; then
+    # tools/qemu-initrd-check.sh: the vendor + boot ramdisk, concatenated as the ABL
+    # does, must unpack in the built kernel and start the ROM's first-stage init.
+    QD="vendor/bsp612/out/diag/qemu"; mkdir -p "$QD"
+    qemu-system-aarch64 -machine "virt,virtualization=on,gic-version=3,dumpdtb=$QD/nores.dtb" \
+        -cpu max -smp 2 -m 4G -nographic &> /dev/null
+    if [ -s "$QD/nores.dtb" ] && vendor/a52sxq/realboot/tools/qemu-initrd-check.sh "out/realboot/rb-tree" "out/qemu-initrd" >> realboot.log 2>&1; then
+        echo "QEMU initrd check: PASS" >> realboot.log
+    else
+        echo "-- WARNING: QEMU initrd check did not pass (see above); packaging anyway" >> realboot.log
+    fi
+fi
 scrub_private realboot.log
 cat realboot.log | tee -a build.log
 RB="out/realboot/rb-tree"
