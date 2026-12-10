@@ -70,10 +70,15 @@ jobs:
           if grep -qx 'IS_GKI="true"' "devices/${{ inputs.device }}/${{ inputs.os }}.conf"; then
             sudo apt-get install -y libdw-dev libelf-dev dwarves
           fi
+          # Trees with their own build (TREE_BUILD): device tree and boot image tools
+          if grep -q '^TREE_BUILD=' "devices/${{ inputs.device }}/${{ inputs.os }}.conf"; then
+            sudo apt-get install -y device-tree-compiler python3-libfdt lz4 kmod rsync cpp
+          fi
 
       - name: Build ${{ inputs.device }} (${{ inputs.os }})
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DUMP_TOKEN: ${{ secrets.REALBOOT_DUMP_TOKEN }}
           BUILD_DATE: ${{ inputs.build_date }}
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
@@ -97,3 +102,4 @@ jobs:
             build.log
             config.log
             final.config
+            realboot-REPORT.txt

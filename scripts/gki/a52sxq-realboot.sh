@@ -1,0 +1,197 @@
+#!/bin/bash
+# a52sxq Linux 6.12 (GKI + Qualcomm KERNEL.PLATFORM.5.0 BSP): built apart from the
+# 5.4 flow. Sourced by build.sh right after the clone (TREE_BUILD in the device conf).
+#
+# The phone's 5.4 vendor_boot has no vendor modules and the 5.4 device tree, so a
+# 6.12 kernel alone cannot boot. The tree's own build.sh builds the GKI Image, every
+# vendor module and the a52sxq device trees; its realboot step then makes boot.img,
+# vendor_boot.img (first-stage modules + merged board dtb) and dtbo.img from the
+# ROM's own images (DUMP). Those three images are what the zip flashes.
+
+REPO_ROOT="$PWD"
+TC="$REPO_ROOT/toolchain"
+CLANG_VERSION="clang-r547379"                                   # the tree's build.sh toolchain
+CLANG_COMMIT="70a12c4fe88940ab2b0e6d763492dffa2f07e15a"         # platform/prebuilts/clang/host/linux-x86
+RUST_VERSION="1.82.0"
+BINDGEN_VERSION="0.69.5"
+AOSP="https://android.googlesource.com"
+
+fail() { echo "-- ERROR: $*"; exit 1; }
+mkdir -p "$TC/bin"
+export PATH="$TC/bin:$PATH"
+
+# --- Toolchain ----------------------------------------------------------------
+echo "-- Setting up $CLANG_VERSION..."
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$TC/clang.tar.gz" \
+    "$AOSP/platform/prebuilts/clang/host/linux-x86/+archive/$CLANG_COMMIT/$CLANG_VERSION.tar.gz" ||
+    fail "could not download $CLANG_VERSION"
+mkdir -p "$TC/$CLANG_VERSION"
+tar -xzf "$TC/clang.tar.gz" -C "$TC/$CLANG_VERSION" || fail "could not extract $CLANG_VERSION"
+rm -f "$TC/clang.tar.gz"
+CLANG="$TC/$CLANG_VERSION/bin"
+"$CLANG/clang" --version | head -n 1 || fail "clang is not usable"
+export LIBCLANG_PATH="$TC/$CLANG_VERSION/lib"
+
+echo "-- Setting up rustc $RUST_VERSION and bindgen $BINDGEN_VERSION..."
+if ! command -v rustup &> /dev/null; then
+    curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none &> /dev/null ||
+        fail "could not install rustup"
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
+rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src,rustfmt &> /dev/null ||
+    fail "could not install rustc $RUST_VERSION"
+RUSTBIN="$(dirname "$(rustup which --toolchain "$RUST_VERSION" rustc)")"
+cargo "+$RUST_VERSION" install bindgen-cli --version "$BINDGEN_VERSION" --locked --root "$TC/bindgen" &> "$TC/bindgen.log" ||
+    { tail -n 20 "$TC/bindgen.log"; fail "could not build bindgen $BINDGEN_VERSION"; }
+BINDGEN="$TC/bindgen/bin/bindgen"
+echo "-- Rust: $("$RUSTBIN/rustc" --version), $("$BINDGEN" --version)"
+
+# realboot's image tools (AOSP): mkbootimg, unpack_bootimg, avbtool, mkdtboimg
+echo "-- Setting up AOSP image tools..."
+mkdir -p "$TC/mkbootimg"
+curl -fsSL --retry 5 "$AOSP/platform/system/tools/mkbootimg/+archive/refs/heads/main.tar.gz" |
+    tar -xz -C "$TC/mkbootimg" || fail "could not download mkbootimg"
+curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
+    fail "could not download avbtool"
+curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
+    fail "could not download mkdtboimg"
+for tool in mkbootimg:mkbootimg/mkbootimg.py unpack_bootimg:mkbootimg/unpack_bootimg.py avbtool:avbtool.py; do
+    printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$TC/${tool#*:}" > "$TC/bin/${tool%%:*}"
+    chmod +x "$TC/bin/${tool%%:*}"
+done
+for t in unpack_bootimg mkbootimg avbtool fdtget fdtput fdtoverlay dtc lz4 depmod modinfo python3 cpio cpp rsync pahole; do
+    command -v "$t" &> /dev/null || fail "tool $t missing"
+done
+
+# --- DUMP: the ROM's boot/vendor_boot/dtbo/vbmeta + the phone's live.dtb --------
+# live.dtb carries the phone's serial and device ids, so it lives in a private repo.
+if [ -n "${REALBOOT_DUMP_DIR:-}" ]; then
+    DUMP_DIR="$(cd "$REALBOOT_DUMP_DIR" && pwd)" || fail "REALBOOT_DUMP_DIR=$REALBOOT_DUMP_DIR not found"
+else
+    [ -n "${DUMP_TOKEN:-}" ] || fail "DUMP_TOKEN is not set (read access to $REALBOOT_DUMP_REPO)"
+    echo "-- Fetching realboot DUMP from $REALBOOT_DUMP_REPO..."
+    DUMP_DIR="$REPO_ROOT/realboot-dump"
+    rm -rf "$DUMP_DIR"
+    git -c credential.helper= clone -q --depth=1 "https://x-access-token:${DUMP_TOKEN}@github.com/${REALBOOT_DUMP_REPO}.git" "$DUMP_DIR" ||
+        fail "could not clone $REALBOOT_DUMP_REPO"
+fi
+for f in boot.img vendor_boot.img dtbo.img vbmeta.img live.dtb; do
+    [ -f "$DUMP_DIR/$f" ] || fail "DUMP has no $f"
+done
+(cd "$DUMP_DIR" && sha256sum boot.img vendor_boot.img dtbo.img vbmeta.img | sed 's/^/   /')
+# live.dtb's bootargs carry the phone's serial and device ids. realboot's output
+# can quote bootloader arguments, and CI logs and artifacts are public, so those
+# values are scrubbed from everything this job prints or uploads.
+python3 -I - "$DUMP_DIR/live.dtb" > "$REPO_ROOT/realboot-private.txt" <<'PY'
+import re, struct, sys
+b = open(sys.argv[1], "rb").read()
+off, strs = struct.unpack(">II", b[8:16]); i = off; path = []; args = []
+while i < len(b):
+    t = struct.unpack(">I", b[i:i + 4])[0]; i += 4
+    if t == 1:
+        e = b.index(b"\0", i); path.append(b[i:e].decode()); i = (e + 4) & ~3
+    elif t == 2:
+        path.pop()
+    elif t == 3:
+        ln, no = struct.unpack(">II", b[i:i + 8]); i += 8; v = b[i:i + ln]; i = (i + ln + 3) & ~3
+        if path == ["", "chosen"] and b[strs + no:b.index(b"\0", strs + no)] == b"bootargs":
+            args = v.rstrip(b"\0").decode(errors="replace").split()
+    elif t == 9:
+        break
+for a in args:
+    k, _, v = a.partition("=")
+    if len(v) >= 8 and re.search(r"serial|did|kg\.|imei|uid|mac|\.un$", k, re.I):
+        print(v)
+PY
+[ -s "$REPO_ROOT/realboot-private.txt" ] || fail "could not read the device ids from live.dtb"
+scrub_private() {
+    local f="$1" v
+    while read -r v; do sed -i "s/$v/<redacted>/g" "$f"; done < "$REPO_ROOT/realboot-private.txt"
+}
+
+# --- Patches and goodies -----------------------------------------------------
+# The GKI Image and the vendor module config both start from gki_defconfig, so
+# goodies written there end up in the kernel and in the modules' config alike.
+export FINAL_DEFCONFIG="arch/arm64/configs/gki_defconfig"
+echo "-- Loading device specific patches..."
+source scripts/patches.sh
+echo "-- Loading goodies..."
+source scripts/goodies.sh
+
+# --- Kernel, modules and device trees (the tree's build.sh) -----------------
+echo "-- Building kernel, vendor modules and device trees..."
+cd "$KERNEL_DIR" || fail "no $KERNEL_DIR"
+export CLANG RUSTBIN BINDGEN KBUILD_BUILD_USER KBUILD_BUILD_HOST
+export J="$(nproc --all)"
+set -o pipefail
+./build.sh all 2>&1 | tee build.log
+BUILD_STATUS=$?
+if [ "$BUILD_STATUS" -ne 0 ]; then
+    for log in out/gki.log out/soc.log out/dtbs.log out/vendor/*.log; do
+        [ -f "$log" ] && grep -q -E 'error:|Error [0-9]|\*\*\*' "$log" && { echo "== $log"; grep -m 20 -E 'error:|Error [0-9]|\*\*\*' "$log"; }
+    done
+    cp build.log ../build.log 2>/dev/null
+    cp out/gki/.config ../final.config 2>/dev/null
+    fail "kernel build failed"
+fi
+
+# --- boot, vendor_boot and dtbo (realboot) ----------------------------------
+echo "-- Building boot, vendor_boot and dtbo images..."
+set +o pipefail
+DUMP="$DUMP_DIR" MKDTBOIMG="$TC/mkdtboimg.py" ./build.sh images > realboot.log 2>&1
+BUILD_STATUS=$?
+scrub_private realboot.log
+cat realboot.log | tee -a build.log
+RB="out/realboot/rb-tree"
+if [ -f "$RB/REPORT.txt" ]; then
+    scrub_private "$RB/REPORT.txt"
+    cp "$RB/REPORT.txt" ../realboot-REPORT.txt
+fi
+cp build.log ../build.log
+cp out/gki/.config ../final.config
+cp out/config-not-taken.txt ../config.log 2>/dev/null
+[ "$BUILD_STATUS" -eq 0 ] || fail "realboot failed (realboot-REPORT.txt)"
+for img in boot vendor_boot dtbo; do
+    [ -s "$RB/$img.img" ] || fail "realboot produced no $img.img"
+done
+if grep -q 'NOT READY TO FLASH' "$RB/REPORT.txt"; then
+    sed -n '/NOT READY TO FLASH/,/NOTHING WAS FLASHED/p' "$RB/REPORT.txt"
+    [ "${REALBOOT_ALLOW_BLOCKERS:-false}" = "true" ] || fail "realboot found blockers, not packaging (REALBOOT_ALLOW_BLOCKERS=true overrides)"
+    echo "-- WARNING: packaging despite realboot blockers (REALBOOT_ALLOW_BLOCKERS=true)"
+fi
+
+echo "-- Exporting build versions..."
+KSU_NAME=$(grep -m 1 -e "-- BakaSU version name:" out/gki.log | awk -F': ' '{print $2}' | tr -d '[:space:]')
+KSU_CODE=$(grep -m 1 -e "-- BakaSU version code:" out/gki.log | awk -F': ' '{print $2}' | tr -d '[:space:]')
+SUSFS_VER=$(grep -m 1 -e "-- SUSFS_VERSION:" out/gki.log | awk -F': ' '{print $2}' | tr -d '[:space:]')
+BBG_VER=$(grep -m 1 -e "-- BBG version:" out/gki.log | awk -F': ' '{print $2}' | tr -d '[:space:]')
+NOMOUNT_VER=$(grep -m 1 "NOMOUNT_BASE_VERSION" fs/nomount/nomount.h 2>/dev/null | awk -F'"' '{print $2}' | tr -d '[:space:]')
+cd "$REPO_ROOT" || exit 1
+{
+    echo "KSU_NAME=${KSU_NAME:-N/A}"
+    echo "KSU_CODE=${KSU_CODE:-N/A}"
+    echo "SUSFS_VER=${SUSFS_VER:-N/A}"
+    echo "BBG_VER=${BBG_VER:-N/A}"
+    echo "NOMOUNT_VER=${NOMOUNT_VER:-N/A}"
+} >> release_info.txt
+
+# --- Flashable zip -----------------------------------------------------------
+echo "-- Staging 6.12 flasher..."
+[ -n "$ZIP_PREFIX" ] || fail "ZIP_PREFIX is not set in devices/$DEVICE/$OS.conf"
+rm -rf output612
+mkdir -p output612/images output612/META-INF/com/google/android
+for img in boot vendor_boot dtbo; do
+    cp "$KERNEL_DIR/$RB/$img.img" output612/images/
+done
+cp "$KERNEL_DIR/$RB/REPORT.txt" output612/REPORT.txt
+if grep -rqaF -f realboot-private.txt output612; then
+    fail "a device id from live.dtb ended up in the zip contents, not packaging"
+fi
+rm -f realboot-private.txt
+echo "# Dummy file; update-binary is a shell script." > output612/META-INF/com/google/android/updater-script
+bash scripts/external/update-binary-sm7325-612.sh output612/META-INF/com/google/android/update-binary ||
+    fail "could not write update-binary"
+ZIPNAME="$ZIP_PREFIX-$BUILD_DATE.zip"
+(cd output612 && zip -rq9 "../$ZIPNAME" ./*) || fail "could not zip $ZIPNAME"
+echo "-- Done: $ZIPNAME"
+true

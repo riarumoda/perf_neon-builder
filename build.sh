@@ -88,6 +88,14 @@ KERNEL_VERSION=$(awk -F'[[:space:]]*=[[:space:]]*' '/^VERSION/{v=$2} /^PATCHLEVE
 export KERNEL_VERSION
 cd ..
 
+# Trees with their own build (toolchain, vendor modules, boot images) run a
+# separate flow instead of the generic one below (TREE_BUILD in the device conf).
+if [ -n "${TREE_BUILD:-}" ]; then
+    [ -f "$TREE_BUILD" ] || { echo "-- ERROR: TREE_BUILD=$TREE_BUILD not found"; exit 1; }
+    source "$TREE_BUILD"
+    exit $?
+fi
+
 # Set up clang compiler
 cd $KERNEL_DIR
 echo "-- Setting up compiler..."
