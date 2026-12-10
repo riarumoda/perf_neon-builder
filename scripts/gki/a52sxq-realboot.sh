@@ -71,11 +71,16 @@ if [ -f "$TC/mkbootimg/mkbootimg.py" ] && [ -f "$TC/avbtool.py" ] && [ -f "$TC/m
 else
     echo "-- Setting up AOSP image tools..."
     rm -rf "${TC:?}/mkbootimg"; mkdir -p "$TC/mkbootimg"
-    curl -fsSL --retry 5 "$AOSP/platform/system/tools/mkbootimg/+archive/$MKBOOTIMG_COMMIT.tar.gz" |
-        tar -xz -C "$TC/mkbootimg" || fail "could not download mkbootimg"
-    curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/$AVB_COMMIT/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
+    # googlesource answers 503 at times: fetch each file whole, with long retries
+    fetch() { curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 -o "$1" "$2"; }
+    fetch "$TC/mkbootimg.tar.gz" "$AOSP/platform/system/tools/mkbootimg/+archive/$MKBOOTIMG_COMMIT.tar.gz" &&
+        tar -xzf "$TC/mkbootimg.tar.gz" -C "$TC/mkbootimg" && rm -f "$TC/mkbootimg.tar.gz" ||
+        fail "could not download mkbootimg"
+    fetch "$TC/avbtool.b64" "$AOSP/platform/external/avb/+/$AVB_COMMIT/avbtool.py?format=TEXT" &&
+        base64 -d "$TC/avbtool.b64" > "$TC/avbtool.py" && rm -f "$TC/avbtool.b64" ||
         fail "could not download avbtool"
-    curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/$LIBUFDT_COMMIT/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
+    fetch "$TC/mkdtboimg.b64" "$AOSP/platform/system/libufdt/+/$LIBUFDT_COMMIT/utils/src/mkdtboimg.py?format=TEXT" &&
+        base64 -d "$TC/mkdtboimg.b64" > "$TC/mkdtboimg.py" && rm -f "$TC/mkdtboimg.b64" ||
         fail "could not download mkdtboimg"
 fi
 if [ -f "$TC/abl-libufdt/ufdt_overlay.c" ]; then

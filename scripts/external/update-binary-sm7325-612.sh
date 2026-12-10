@@ -43,17 +43,33 @@ for p in boot vendor_boot dtbo; do
 done;
 set_progress 20;
 
-# Back up the current images first; nothing is written without a full backup.
-mount /data 2> /dev/null;
+# Back up the current images first; nothing is written without a full,
+# verified backup on the decrypted userdata (never TWRP's own ramdisk /data).
+grep -q " /data " /proc/mounts || abort "- /data is not mounted (decrypt it in TWRP first), aborting...";
+[ -d /data/media/0 ] || abort "- /data/media/0 not found (is /data decrypted?), aborting...";
+[ "$(stat -c %d /data/media/0)" != "$(stat -c %d /)" ] || abort "- /data/media/0 is not on userdata, aborting...";
 BACKUP="/data/media/0/neon-backup/$(date +%Y%m%d-%H%M%S)";
 mkdir -p "$BACKUP" || abort "- Cannot write to internal storage (is /data decrypted?), aborting...";
 ui_print "- Backing up boot, vendor_boot and dtbo to";
-ui_print "  ${BACKUP#/data/media/0/}";
+ui_print "  Internal storage/${BACKUP#/data/media/0/}";
 for p in boot vendor_boot dtbo; do
-  dd if="$BYNAME/$p" of="$BACKUP/$p.img" 2> /dev/null || abort "- Backup of $p failed, nothing was flashed.";
+  dd if="$BYNAME/$p" of="$BACKUP/$p.img" bs=1048576 2> /dev/null || abort "- Backup of $p failed, nothing was flashed.";
 done;
-(cd "$BACKUP" && sha256sum boot.img vendor_boot.img dtbo.img > SHA256SUMS) 2> /dev/null;
+sync;
+# Every backup must equal its partition byte for byte before anything is written.
+ui_print "- Verifying the backup";
+: > "$BACKUP/SHA256SUMS";
+for p in boot vendor_boot dtbo; do
+  part_sum=$(sha256sum "$BYNAME/$p" | cut -d " " -f 1);
+  file_sum=$(sha256sum "$BACKUP/$p.img" | cut -d " " -f 1);
+  [ -n "$part_sum" ] && [ "$part_sum" = "$file_sum" ] || abort "- Backup of $p does not match the partition, nothing was flashed.";
+  echo "$file_sum  $p.img" >> "$BACKUP/SHA256SUMS";
+done;
 chown -R 1023:1023 "/data/media/0/neon-backup" 2> /dev/null;
+sync;
+[ -s "$BACKUP/boot.img" ] && [ -s "$BACKUP/vendor_boot.img" ] && [ -s "$BACKUP/dtbo.img" ] ||
+  abort "- Backup files are gone after sync, nothing was flashed.";
+ui_print "  backup verified (sha256 = partitions)";
 set_progress 40;
 
 # The 5.4 eBPF module (neon_bpf_kver) would delete the kver override this
