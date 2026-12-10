@@ -212,7 +212,7 @@ echo "-- Building boot, vendor_boot and dtbo images..."
 set +o pipefail
 # QEMU_CHECK=0: realboot's QEMU initrd check needs files from the port's workspace;
 # it runs below with a generated QEMU tree, as a warning only.
-DUMP="$DUMP_DIR" MKDTBOIMG="$TC/mkdtboimg.py" QEMU_CHECK=0 ./build.sh images > realboot.log 2>&1
+MODEM="${REALBOOT_MODEM:-0}" DUMP="$DUMP_DIR" MKDTBOIMG="$TC/mkdtboimg.py" QEMU_CHECK=0 ./build.sh images > realboot.log 2>&1
 BUILD_STATUS=$?
 if [ "$BUILD_STATUS" -eq 0 ] && command -v qemu-system-aarch64 &> /dev/null; then
     # tools/qemu-initrd-check.sh: the vendor + boot ramdisk, concatenated as the ABL
