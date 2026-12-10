@@ -44,7 +44,8 @@ jobs:
           echo "kernel=${kernel:-${{ inputs.device }}}" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache
-        uses: actions/cache@v6
+        id: ccache-restore
+        uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
           key: ccache/${{ steps.ccache.outputs.kernel }}/${{ inputs.os }}/${{ inputs.device }}/${{ github.run_id }}-${{ github.run_attempt }}
@@ -52,6 +53,21 @@ jobs:
             ccache/${{ steps.ccache.outputs.kernel }}/${{ inputs.os }}/${{ inputs.device }}/
             ccache/${{ steps.ccache.outputs.kernel }}/${{ inputs.os }}/
             ccache/${{ steps.ccache.outputs.kernel }}/
+
+      # Trees with their own build (TREE_BUILD): their pinned toolchain
+      # (scripts/gki/toolchain.env) is kept in toolchain/ between runs.
+      - name: Resolve tree toolchain
+        id: treetc
+        run: |
+          if grep -q '^TREE_BUILD=' "devices/${{ inputs.device }}/${{ inputs.os }}.conf"; then echo "enabled=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Restore tree toolchain
+        id: treetc-restore
+        if: steps.treetc.outputs.enabled == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: toolchain
+          key: tree-toolchain/${{ hashFiles('scripts/gki/toolchain.env') }}
 
       - name: Free up disk space
         run: |
@@ -88,6 +104,22 @@ jobs:
       - name: ccache stats
         if: always()
         run: ccache -s -v || true
+
+      # Saved even when the build fails, so a later failure (packaging, realboot)
+      # does not throw away the compile cache.
+      - name: Save ccache
+        if: always() && steps.ccache-restore.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.ccache
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+
+      - name: Save tree toolchain
+        if: always() && steps.treetc.outputs.enabled == 'true' && steps.treetc-restore.outputs.cache-hit != 'true' && hashFiles('toolchain/.complete') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: toolchain
+          key: ${{ steps.treetc-restore.outputs.cache-primary-key }}
 
       - name: Upload artifacts
         if: always()

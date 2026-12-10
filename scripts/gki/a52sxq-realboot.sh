@@ -9,55 +9,70 @@
 # ROM's own images (DUMP). Those three images are what the zip flashes.
 
 REPO_ROOT="$PWD"
-TC="$REPO_ROOT/toolchain"
-CLANG_VERSION="clang-r547379"                                   # the tree's build.sh toolchain
-CLANG_COMMIT="70a12c4fe88940ab2b0e6d763492dffa2f07e15a"         # platform/prebuilts/clang/host/linux-x86
-RUST_VERSION="1.82.0"
-BINDGEN_VERSION="0.69.5"
+TC="$REPO_ROOT/toolchain"        # cached by CI under a hash of scripts/gki/toolchain.env
 AOSP="https://android.googlesource.com"
-# avbtool 1.4.0 (android17-release): realboot rebuilds the ROM's AVB footers byte for byte,
-# and the footer carries the avbtool release string (PixelOS 17: "avbtool 1.4.0").
-AVB_COMMIT="ba2dec4b035b0a3b61c5f8f8a74d86bcd450b1ee"
+source scripts/gki/toolchain.env
 
 fail() { echo "-- ERROR: $*"; exit 1; }
 mkdir -p "$TC/bin"
 export PATH="$TC/bin:$PATH"
 
-# --- Toolchain ----------------------------------------------------------------
-echo "-- Setting up $CLANG_VERSION..."
-curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$TC/clang.tar.gz" \
-    "$AOSP/platform/prebuilts/clang/host/linux-x86/+archive/$CLANG_COMMIT/$CLANG_VERSION.tar.gz" ||
-    fail "could not download $CLANG_VERSION"
-mkdir -p "$TC/$CLANG_VERSION"
-tar -xzf "$TC/clang.tar.gz" -C "$TC/$CLANG_VERSION" || fail "could not extract $CLANG_VERSION"
-rm -f "$TC/clang.tar.gz"
-CLANG="$TC/$CLANG_VERSION/bin"
-"$CLANG/clang" --version | head -n 1 || fail "clang is not usable"
-export LIBCLANG_PATH="$TC/$CLANG_VERSION/lib"
-
-echo "-- Setting up rustc $RUST_VERSION and bindgen $BINDGEN_VERSION..."
-if ! command -v rustup &> /dev/null; then
-    curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none &> /dev/null ||
-        fail "could not install rustup"
-    export PATH="$HOME/.cargo/bin:$PATH"
+# --- Toolchain (each piece is reused when the CI cache already has it) --------
+if [ -x "$TC/$CLANG_VERSION/bin/clang" ]; then
+    echo "-- Using cached $CLANG_VERSION"
+else
+    echo "-- Setting up $CLANG_VERSION..."
+    rm -rf "${TC:?}/$CLANG_VERSION" "${TC:?}/$CLANG_VERSION.tmp"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$TC/clang.tar.gz" \
+        "$AOSP/platform/prebuilts/clang/host/linux-x86/+archive/$CLANG_COMMIT/$CLANG_VERSION.tar.gz" ||
+        fail "could not download $CLANG_VERSION"
+    mkdir -p "$TC/$CLANG_VERSION.tmp"
+    tar -xzf "$TC/clang.tar.gz" -C "$TC/$CLANG_VERSION.tmp" || fail "could not extract $CLANG_VERSION"
+    mv "$TC/$CLANG_VERSION.tmp" "$TC/$CLANG_VERSION"
+    rm -f "$TC/clang.tar.gz"
 fi
-rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src,rustfmt &> /dev/null ||
-    fail "could not install rustc $RUST_VERSION"
+CLANG_REAL="$TC/$CLANG_VERSION/bin"
+"$CLANG_REAL/clang" --version | head -n 1 || fail "clang is not usable"
+
+# rustc lives in toolchain/ too (own RUSTUP_HOME), so the cache carries it.
+export RUSTUP_HOME="$TC/rustup" CARGO_HOME="$TC/cargo"
+export PATH="$PATH:$CARGO_HOME/bin"
+if ! command -v rustup &> /dev/null; then
+    curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none &> /dev/null ||
+        fail "could not install rustup"
+fi
+if rustup which --toolchain "$RUST_VERSION" rustc &> /dev/null; then
+    echo "-- Using cached rustc $RUST_VERSION"
+else
+    echo "-- Setting up rustc $RUST_VERSION..."
+    rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src,rustfmt &> /dev/null ||
+        fail "could not install rustc $RUST_VERSION"
+fi
+rustup default "$RUST_VERSION" &> /dev/null || fail "could not select rustc $RUST_VERSION"   # rustfmt/cargo proxies on PATH
 RUSTBIN="$(dirname "$(rustup which --toolchain "$RUST_VERSION" rustc)")"
-cargo "+$RUST_VERSION" install bindgen-cli --version "$BINDGEN_VERSION" --locked --root "$TC/bindgen" &> "$TC/bindgen.log" ||
-    { tail -n 20 "$TC/bindgen.log"; fail "could not build bindgen $BINDGEN_VERSION"; }
 BINDGEN="$TC/bindgen/bin/bindgen"
+if [ "$("$BINDGEN" --version 2>/dev/null)" = "bindgen $BINDGEN_VERSION" ]; then
+    echo "-- Using cached bindgen $BINDGEN_VERSION"
+else
+    echo "-- Building bindgen $BINDGEN_VERSION..."
+    cargo "+$RUST_VERSION" install bindgen-cli --version "$BINDGEN_VERSION" --locked --force --root "$TC/bindgen" &> "$TC/bindgen.log" ||
+        { tail -n 20 "$TC/bindgen.log"; fail "could not build bindgen $BINDGEN_VERSION"; }
+fi
 echo "-- Rust: $("$RUSTBIN/rustc" --version), $("$BINDGEN" --version)"
 
 # realboot's image tools (AOSP): mkbootimg, unpack_bootimg, avbtool, mkdtboimg
-echo "-- Setting up AOSP image tools..."
-mkdir -p "$TC/mkbootimg"
-curl -fsSL --retry 5 "$AOSP/platform/system/tools/mkbootimg/+archive/refs/heads/main.tar.gz" |
-    tar -xz -C "$TC/mkbootimg" || fail "could not download mkbootimg"
-curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/$AVB_COMMIT/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
-    fail "could not download avbtool"
-curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
-    fail "could not download mkdtboimg"
+if [ -f "$TC/mkbootimg/mkbootimg.py" ] && [ -f "$TC/avbtool.py" ] && [ -f "$TC/mkdtboimg.py" ]; then
+    echo "-- Using cached AOSP image tools"
+else
+    echo "-- Setting up AOSP image tools..."
+    rm -rf "${TC:?}/mkbootimg"; mkdir -p "$TC/mkbootimg"
+    curl -fsSL --retry 5 "$AOSP/platform/system/tools/mkbootimg/+archive/$MKBOOTIMG_COMMIT.tar.gz" |
+        tar -xz -C "$TC/mkbootimg" || fail "could not download mkbootimg"
+    curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/$AVB_COMMIT/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
+        fail "could not download avbtool"
+    curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/$LIBUFDT_COMMIT/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
+        fail "could not download mkdtboimg"
+fi
 for tool in mkbootimg:mkbootimg/mkbootimg.py unpack_bootimg:mkbootimg/unpack_bootimg.py avbtool:avbtool.py; do
     printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$TC/${tool#*:}" > "$TC/bin/${tool%%:*}"
     chmod +x "$TC/bin/${tool%%:*}"
@@ -65,6 +80,30 @@ done
 for t in unpack_bootimg mkbootimg avbtool fdtget fdtput fdtoverlay dtc lz4 depmod modinfo python3 cpio cpp rsync pahole; do
     command -v "$t" &> /dev/null || fail "tool $t missing"
 done
+# Every piece is in place: CI saves toolchain/ only when this marker exists.
+: > "$TC/.complete"
+
+# ccache: the tree's build.sh runs make with LLVM=$CLANG/, so hand it a copy of
+# the clang bin dir where clang/clang++ go through ccache and every other tool
+# is a symlink. CI restores and saves ~/.ccache.
+CLANG="$CLANG_REAL"
+if command -v ccache &> /dev/null; then
+    CW="$REPO_ROOT/clang-ccache"
+    rm -rf "${CW:?}"; mkdir -p "$CW/bin"
+    ln -s "$TC/$CLANG_VERSION/lib" "$CW/lib"
+    for f in "$CLANG_REAL"/*; do ln -s "$f" "$CW/bin/$(basename "$f")"; done
+    for c in clang clang++; do
+        rm -f "$CW/bin/$c"
+        printf '#!/bin/sh\nexec ccache "%s" "$@"\n' "$CLANG_REAL/$c" > "$CW/bin/$c"
+        chmod +x "$CW/bin/$c"
+    done
+    export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}" CCACHE_MAXSIZE="5G"
+    export CCACHE_COMPILERCHECK="string:$CLANG_VERSION"
+    ccache -z &> /dev/null || true
+    CLANG="$CW/bin"
+    echo "-- Enabling ccache ($(ccache --version | head -n 1), $CCACHE_DIR, max $CCACHE_MAXSIZE)"
+fi
+export LIBCLANG_PATH="$TC/$CLANG_VERSION/lib"
 
 # --- DUMP: the ROM's boot/vendor_boot/dtbo/vbmeta + the phone's live.dtb --------
 # live.dtb carries the phone's serial and device ids, so it lives in a private repo.
