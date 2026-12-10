@@ -15,6 +15,9 @@ CLANG_COMMIT="70a12c4fe88940ab2b0e6d763492dffa2f07e15a"         # platform/prebu
 RUST_VERSION="1.82.0"
 BINDGEN_VERSION="0.69.5"
 AOSP="https://android.googlesource.com"
+# avbtool 1.4.0 (android17-release): realboot rebuilds the ROM's AVB footers byte for byte,
+# and the footer carries the avbtool release string (PixelOS 17: "avbtool 1.4.0").
+AVB_COMMIT="ba2dec4b035b0a3b61c5f8f8a74d86bcd450b1ee"
 
 fail() { echo "-- ERROR: $*"; exit 1; }
 mkdir -p "$TC/bin"
@@ -51,7 +54,7 @@ echo "-- Setting up AOSP image tools..."
 mkdir -p "$TC/mkbootimg"
 curl -fsSL --retry 5 "$AOSP/platform/system/tools/mkbootimg/+archive/refs/heads/main.tar.gz" |
     tar -xz -C "$TC/mkbootimg" || fail "could not download mkbootimg"
-curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
+curl -fsSL --retry 5 "$AOSP/platform/external/avb/+/$AVB_COMMIT/avbtool.py?format=TEXT" | base64 -d > "$TC/avbtool.py" ||
     fail "could not download avbtool"
 curl -fsSL --retry 5 "$AOSP/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$TC/mkdtboimg.py" ||
     fail "could not download mkdtboimg"
@@ -156,8 +159,19 @@ for img in boot vendor_boot dtbo; do
 done
 if grep -q 'NOT READY TO FLASH' "$RB/REPORT.txt"; then
     sed -n '/NOT READY TO FLASH/,/NOTHING WAS FLASHED/p' "$RB/REPORT.txt"
-    [ "${REALBOOT_ALLOW_BLOCKERS:-false}" = "true" ] || fail "realboot found blockers, not packaging (REALBOOT_ALLOW_BLOCKERS=true overrides)"
-    echo "-- WARNING: packaging despite realboot blockers (REALBOOT_ALLOW_BLOCKERS=true)"
+    # REALBOOT_ACCEPTED_BLOCKERS (device conf): "|"-separated prefixes of blockers
+    # known not to stop the phone from booting; any other blocker stops packaging.
+    UNACCEPTED=0
+    while IFS= read -r b; do
+        ok=0
+        IFS='|' read -ra accepted <<< "${REALBOOT_ACCEPTED_BLOCKERS:-}"
+        for a in "${accepted[@]}"; do [ -n "$a" ] && [ "${b#"$a"}" != "$b" ] && ok=1; done
+        if [ "$ok" = 1 ]; then echo "   accepted: $b"; else echo "   NOT accepted: $b"; UNACCEPTED=1; fi
+    done < <(sed -n '/NOT READY TO FLASH/,/NOTHING WAS FLASHED/s/^  - //p' "$RB/REPORT.txt")
+    if [ "$UNACCEPTED" = 1 ] && [ "${REALBOOT_ALLOW_BLOCKERS:-false}" != "true" ]; then
+        fail "realboot found blockers, not packaging (REALBOOT_ACCEPTED_BLOCKERS in the device conf)"
+    fi
+    echo "-- WARNING: packaging with realboot blockers (see REPORT.txt in the zip)"
 fi
 
 echo "-- Exporting build versions..."
