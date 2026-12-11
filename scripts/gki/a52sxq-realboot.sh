@@ -130,24 +130,25 @@ fi
 export LIBCLANG_PATH="$TC/$CLANG_VERSION/lib"
 
 # --- DUMP: the ROM's boot/vendor_boot/dtbo/vbmeta + the phone's live.dtb --------
-# live.dtb carries the phone's serial and device ids, so it lives in a private repo.
+# The DUMP repo is public: its live.dtb has the phone's ids blanked (zeros).
 if [ -n "${REALBOOT_DUMP_DIR:-}" ]; then
     DUMP_DIR="$(cd "$REALBOOT_DUMP_DIR" && pwd)" || fail "REALBOOT_DUMP_DIR=$REALBOOT_DUMP_DIR not found"
 else
-    [ -n "${DUMP_TOKEN:-}" ] || fail "DUMP_TOKEN is not set (read access to $REALBOOT_DUMP_REPO)"
     echo "-- Fetching realboot DUMP from $REALBOOT_DUMP_REPO..."
     DUMP_DIR="$REPO_ROOT/realboot-dump"
     rm -rf "$DUMP_DIR"
-    git -c credential.helper= clone -q --depth=1 "https://x-access-token:${DUMP_TOKEN}@github.com/${REALBOOT_DUMP_REPO}.git" "$DUMP_DIR" ||
+    GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone -q --depth=1 "https://github.com/${REALBOOT_DUMP_REPO}.git" "$DUMP_DIR" ||
         fail "could not clone $REALBOOT_DUMP_REPO"
 fi
 for f in boot.img vendor_boot.img dtbo.img vbmeta.img live.dtb; do
     [ -f "$DUMP_DIR/$f" ] || fail "DUMP has no $f"
 done
 (cd "$DUMP_DIR" && sha256sum boot.img vendor_boot.img dtbo.img vbmeta.img | sed 's/^/   /')
-# live.dtb's bootargs carry the phone's serial and device ids. realboot's output
-# can quote bootloader arguments, and CI logs and artifacts are public, so those
-# values are scrubbed from everything this job prints or uploads.
+# A live.dtb straight from a phone (REALBOOT_DUMP_DIR) carries its serial and
+# device ids in bootargs. realboot's output can quote bootloader arguments, and CI
+# logs and artifacts are public, so those values are scrubbed from everything this
+# job prints or uploads. Blanked values (all zeros, as in the public DUMP) are
+# skipped: there is nothing to hide, and runs of zeros would match unrelated text.
 python3 -I - "$DUMP_DIR/live.dtb" > "$REPO_ROOT/realboot-private.txt" <<'PY'
 import re, struct, sys
 b = open(sys.argv[1], "rb").read()
@@ -166,10 +167,10 @@ while i < len(b):
         break
 for a in args:
     k, _, v = a.partition("=")
-    if len(v) >= 8 and re.search(r"serial|did|kg\.|imei|uid|mac|\.un$", k, re.I):
+    if len(v) >= 8 and set(v) != {"0"} and re.search(r"serial|did|kg\.|imei|uid|mac|\.un$", k, re.I):
         print(v)
 PY
-[ -s "$REPO_ROOT/realboot-private.txt" ] || fail "could not read the device ids from live.dtb"
+[ $? -eq 0 ] || fail "could not read bootargs from live.dtb"
 scrub_private() {
     local f="$1" v
     while read -r v; do sed -i "s/$v/<redacted>/g" "$f"; done < "$REPO_ROOT/realboot-private.txt"

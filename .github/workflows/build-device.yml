@@ -94,7 +94,6 @@ jobs:
       - name: Build ${{ inputs.device }} (${{ inputs.os }})
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DUMP_TOKEN: ${{ secrets.REALBOOT_DUMP_TOKEN }}
           BUILD_DATE: ${{ inputs.build_date }}
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
