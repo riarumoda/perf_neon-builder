@@ -49,6 +49,11 @@ set_progress 40;
 ui_print "- Flashing dtbo.img...";
 write_raw_image "$TMPDIR/dtbo.img" "/dev/block/bootdevice/by-name/dtbo";
 set_progress 60;
+if [ -f "$TMPDIR/vendor_boot.img" ]; then
+  ui_print "- Flashing vendor_boot.img...";
+  write_raw_image "$TMPDIR/vendor_boot.img" "/dev/block/bootdevice/by-name/vendor_boot";
+fi;
+set_progress 80;
 ui_print "- Cleaning up...";
 rm -rf "$TMPDIR";
 set_progress 100;

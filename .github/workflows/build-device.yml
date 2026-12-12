@@ -88,7 +88,7 @@ jobs:
           fi
           # Trees with their own build (TREE_BUILD): device tree and boot image tools
           if grep -q '^TREE_BUILD=' "devices/${{ inputs.device }}/${{ inputs.os }}.conf"; then
-            sudo apt-get install -y device-tree-compiler python3-libfdt libfdt-dev lz4 kmod rsync cpp qemu-system-arm
+            sudo apt-get install -y device-tree-compiler python3-libfdt libfdt-dev lz4 kmod rsync cpp
           fi
 
       - name: Build ${{ inputs.device }} (${{ inputs.os }})
@@ -133,4 +133,3 @@ jobs:
             build.log
             config.log
             final.config
-            realboot-REPORT.txt
