@@ -129,7 +129,13 @@ if command -v ccache &> /dev/null; then
     export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}" CCACHE_MAXSIZE="5G"
     export CCACHE_COMPILERCHECK="string:$CLANG_VERSION" CCACHE_SLOPPINESS=file_macro,locale,time_macros
     ccache -z &> /dev/null || true
-    CC_ARG="ccache clang"
+    # A one-word CC: Kbuild files that run $(CC) to read its version break on
+    # "ccache clang". clang finds its resources from its real path, so the
+    # wrapper can live anywhere.
+    mkdir -p "$TC/ccache-bin"
+    printf '#!/bin/sh\nexec ccache "%s" "$@"\n' "$CLANG_REAL/clang" > "$TC/ccache-bin/clang"
+    chmod +x "$TC/ccache-bin/clang"
+    CC_ARG="$TC/ccache-bin/clang"
     echo "-- Enabling ccache ($(ccache --version | head -n 1), $CCACHE_DIR, max $CCACHE_MAXSIZE)"
 fi
 
