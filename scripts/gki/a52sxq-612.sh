@@ -41,7 +41,7 @@ if [ -x "$TC/$CLANG_VERSION/bin/clang" ]; then
     echo "-- Using cached Neutron clang $NEUTRON_TAG"
 else
     echo "-- Setting up Neutron clang $NEUTRON_TAG..."
-    rm -rf "${TC:?}"/neutron-* "${TC:?}"/clang-r*
+    rm -rf "${TC:?}"/neutron-*
     mkdir -p "$TC/$CLANG_VERSION"
     curl -fL --retry 5 --retry-all-errors --retry-delay 5 "${AUTH_HEADER[@]}" -o "$TC/neutron.tar.zst" "$NEUTRON_URL" ||
         fail "could not download $NEUTRON_URL"
@@ -95,13 +95,34 @@ done
 : > "$TC/.complete"
 
 export PATH="$RUSTBIN:$(dirname "$BINDGEN"):$CLANG_REAL:$PATH"
-# bindgen needs libclang: Neutron's own when it ships one, the host's otherwise.
-LIBCLANG_PATH=""
-for d in "$TC/$CLANG_VERSION/lib" "$TC/$CLANG_VERSION/lib64" $(ls -d /usr/lib/llvm-*/lib 2>/dev/null | sort -V | tail -n 1) /usr/lib/x86_64-linux-gnu; do
-    if ls "$d"/libclang*.so* &> /dev/null; then LIBCLANG_PATH="$d"; break; fi
-done
-[ -n "$LIBCLANG_PATH" ] || fail "no libclang.so for bindgen (install libclang-dev)"
-export LIBCLANG_PATH
+# bindgen needs a libclang of the age rustc 1.82 and bindgen 0.69.5 work with
+# (newer ones leave kernel structs opaque); Neutron ships none. AOSP clang
+# (BINDGEN_CLANG, the tree's own pin) provides it; the kernel's C code is still
+# built by Neutron.
+LIBCLANG_DIR="$TC/$BINDGEN_CLANG"
+if ls "$LIBCLANG_DIR"/lib/libclang*.so* &> /dev/null; then
+    echo "-- Using cached $BINDGEN_CLANG libclang"
+else
+    echo "-- Setting up $BINDGEN_CLANG libclang..."
+    rm -rf "${TC:?}/$BINDGEN_CLANG" "${TC:?}/clang-git"
+    for ref in $BINDGEN_CLANG_BRANCHES; do
+        for attempt in 1 2 3; do
+            rm -rf "$TC/clang-git"
+            if git clone -q --depth=1 --filter=blob:none --no-checkout --branch "$ref" \
+                    https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$TC/clang-git" &&
+                git -C "$TC/clang-git" sparse-checkout set --no-cone "/$BINDGEN_CLANG/lib/libclang*" "/$BINDGEN_CLANG/lib/clang/" "/$BINDGEN_CLANG/lib/libc++*" &&
+                git -C "$TC/clang-git" checkout -q HEAD &&
+                ls "$TC/clang-git/$BINDGEN_CLANG"/lib/libclang*.so* &> /dev/null; then
+                mv "$TC/clang-git/$BINDGEN_CLANG" "$LIBCLANG_DIR"
+                break 2
+            fi
+            sleep $((attempt * 5))
+        done
+    done
+    rm -rf "$TC/clang-git"
+    ls "$LIBCLANG_DIR"/lib/libclang*.so* &> /dev/null || fail "could not download $BINDGEN_CLANG libclang"
+fi
+export LIBCLANG_PATH="$LIBCLANG_DIR/lib"
 echo "-- libclang: $LIBCLANG_PATH"
 CC_ARG="clang"
 if command -v ccache &> /dev/null; then
