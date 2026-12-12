@@ -1,0 +1,6 @@
+id=neon_bpf_kver
+name=Neon eBPF kver override remover
+version=v1
+versionCode=1
+author=isaiahscape
+description=Drops ro.bpf.kver_override (the 5.10 spoof the ROM sets for 5.4 kernels) when a 6.x or newer kernel is running. On a 5.4 kernel it does nothing, so the override is back as soon as you leave the 6.12 kernel.
