@@ -16,7 +16,9 @@ cd $KERNEL_DIR
 echo "-- KernelSU: Running setup script..."
 curl -LSs --fail --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" "$KSU_SETUP_URI" | bash -s "$KSU_SETUP_BRANCH" &> /dev/null || { echo "-- Fatal: KSU setup script failed to download/run!"; exit 1; }
 
-# Apply SUSFS
+# Apply SUSFS (SUSFS=false in the device conf skips it: KernelSU then keeps its
+# default hooks)
+if [ "${SUSFS:-true}" = "true" ]; then
 echo "-- KernelSU: Applying SUSFS ($SUSFS_BRANCH)..."
 for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
     curl -fsSL --retry 3 "$SUSFS_RAW/$f" -o "$f" || { echo "-- Fatal: could not download SUSFS $f"; exit 1; }
@@ -58,11 +60,13 @@ if [ -n "$REJECTS" ]; then
     exit 1
 fi
 rm -f susfs_patch.log
+fi
 
 # Enable KernelSU configs: SUSFS inline hooks are the hook method
 echo "-- KernelSU: Enabling configs..."
 set_config "$FINAL_DEFCONFIG" CONFIG_KSU=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
 sed -i -e '/^CONFIG_KSU_TRACEPOINT_HOOK=/d' -e '/^CONFIG_KSU_MANUAL_HOOK=/d' "$FINAL_DEFCONFIG"
+if [ "${SUSFS:-true}" = "true" ]; then
 echo "-- KernelSU: Enabling SUSFS configs..."
 set_config "$FINAL_DEFCONFIG" \
     CONFIG_KSU_SUSFS=y \
@@ -75,4 +79,7 @@ set_config "$FINAL_DEFCONFIG" \
     CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y \
     CONFIG_KSU_SUSFS_OPEN_REDIRECT=y \
     CONFIG_KSU_SUSFS_SUS_MAP=y
+else
+    echo "-- KernelSU: SUSFS skipped (SUSFS=false)"
+fi
 cd ..

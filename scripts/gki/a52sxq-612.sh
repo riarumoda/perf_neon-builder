@@ -18,41 +18,39 @@ fail() { echo "-- ERROR: $*"; exit 1; }
 mkdir -p "$TC/bin"
 export PATH="$TC/bin:$PATH"
 
-# The tree pins its own toolchain in build.config.constants.
+# The tree pins its own rustc in build.config.constants.
 if [ -f "$KERNEL_DIR/build.config.constants" ]; then
-    TREE_CLANG="$(sed -n 's/^CLANG_VERSION=//p' "$KERNEL_DIR/build.config.constants")"
     TREE_RUST="$(sed -n 's/^RUSTC_VERSION=//p' "$KERNEL_DIR/build.config.constants")"
-    [ "clang-$TREE_CLANG" = "$CLANG_VERSION" ] ||
-        echo "-- WARNING: the tree pins clang-$TREE_CLANG, scripts/gki/toolchain.env has $CLANG_VERSION"
     [ "${TREE_RUST%.p*}" = "$RUST_VERSION" ] ||
         echo "-- WARNING: the tree pins rustc $TREE_RUST, scripts/gki/toolchain.env has $RUST_VERSION"
 fi
 
 # --- Toolchain (each piece is reused when the CI cache already has it) --------
+# Neutron clang: the latest clang-build-catalogue release, kept per release tag
+# in toolchain/ (an older one is dropped when a new release comes out).
+AUTH_HEADER=()
+[ -n "${GITHUB_TOKEN:-}" ] && AUTH_HEADER=(-H "Authorization: Bearer $GITHUB_TOKEN")
+NEUTRON_JSON="$(curl -fsSL --retry 5 --retry-all-errors "${AUTH_HEADER[@]}" \
+    https://api.github.com/repos/Neutron-Toolchains/clang-build-catalogue/releases/latest)" ||
+    fail "could not query the Neutron clang release"
+NEUTRON_TAG="$(grep -m 1 -o '"tag_name": *"[^"]*"' <<< "$NEUTRON_JSON" | cut -d '"' -f 4)"
+NEUTRON_URL="$(grep -o '"browser_download_url": *"[^"]*\.tar\.zst"' <<< "$NEUTRON_JSON" | head -n 1 | cut -d '"' -f 4)"
+[ -n "$NEUTRON_TAG" ] && [ -n "$NEUTRON_URL" ] || fail "could not resolve the Neutron clang download"
+CLANG_VERSION="neutron-$NEUTRON_TAG"
 if [ -x "$TC/$CLANG_VERSION/bin/clang" ]; then
-    echo "-- Using cached $CLANG_VERSION"
+    echo "-- Using cached Neutron clang $NEUTRON_TAG"
 else
-    echo "-- Setting up $CLANG_VERSION..."
-    rm -rf "${TC:?}/$CLANG_VERSION" "${TC:?}/clang-git"
-    for ref in $CLANG_BRANCHES; do
-        for attempt in 1 2 3; do
-            rm -rf "$TC/clang-git"
-            if git clone -q --depth=1 --filter=blob:none --no-checkout --branch "$ref" \
-                    https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$TC/clang-git" &&
-                git -C "$TC/clang-git" sparse-checkout set "$CLANG_VERSION" &&
-                git -C "$TC/clang-git" checkout -q HEAD &&
-                [ -x "$TC/clang-git/$CLANG_VERSION/bin/clang" ]; then
-                mv "$TC/clang-git/$CLANG_VERSION" "$TC/$CLANG_VERSION"
-                break 2
-            fi
-            sleep $((attempt * 5))
-        done
-    done
-    rm -rf "$TC/clang-git"
-    [ -x "$TC/$CLANG_VERSION/bin/clang" ] || fail "could not download $CLANG_VERSION"
+    echo "-- Setting up Neutron clang $NEUTRON_TAG..."
+    rm -rf "${TC:?}"/neutron-* "${TC:?}"/clang-r*
+    mkdir -p "$TC/$CLANG_VERSION"
+    curl -fL --retry 5 --retry-all-errors --retry-delay 5 "${AUTH_HEADER[@]}" -o "$TC/neutron.tar.zst" "$NEUTRON_URL" ||
+        fail "could not download $NEUTRON_URL"
+    tar --zstd -C "$TC/$CLANG_VERSION" -xf "$TC/neutron.tar.zst" || fail "could not extract Neutron clang"
+    rm -f "$TC/neutron.tar.zst"
 fi
 CLANG_REAL="$TC/$CLANG_VERSION/bin"
 "$CLANG_REAL/clang" --version | head -n 1 || fail "clang is not usable"
+"$CLANG_REAL/ld.lld" --version > /dev/null || fail "ld.lld is not usable"
 
 # rustc lives in toolchain/ too (own RUSTUP_HOME), so the cache carries it.
 export RUSTUP_HOME="$TC/rustup" CARGO_HOME="$TC/cargo"
@@ -97,7 +95,14 @@ done
 : > "$TC/.complete"
 
 export PATH="$RUSTBIN:$(dirname "$BINDGEN"):$CLANG_REAL:$PATH"
-export LIBCLANG_PATH="$TC/$CLANG_VERSION/lib"
+# bindgen needs libclang: Neutron's own when it ships one, the host's otherwise.
+LIBCLANG_PATH=""
+for d in "$TC/$CLANG_VERSION/lib" "$TC/$CLANG_VERSION/lib64" $(ls -d /usr/lib/llvm-*/lib 2>/dev/null | sort -V | tail -n 1) /usr/lib/x86_64-linux-gnu; do
+    if ls "$d"/libclang*.so* &> /dev/null; then LIBCLANG_PATH="$d"; break; fi
+done
+[ -n "$LIBCLANG_PATH" ] || fail "no libclang.so for bindgen (install libclang-dev)"
+export LIBCLANG_PATH
+echo "-- libclang: $LIBCLANG_PATH"
 CC_ARG="clang"
 if command -v ccache &> /dev/null; then
     export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}" CCACHE_MAXSIZE="5G"
