@@ -69,13 +69,18 @@ fi
 echo "-- Downloading stock boot image..."
 mkdir -p "$BIN_DIR/images"
 STOCK_BOOT="$BIN_DIR/images/boot.img"
-if [ -n "$UNICA_BOOT_URL" ]; then
-    BOOT_URL="$UNICA_BOOT_URL"
+if [ -n "${UNICA_BOOT_IMAGE:-}" ]; then
+    # A local boot image (the 6.12 build: the ROM's own, from the DUMP repo)
+    cp "$UNICA_BOOT_IMAGE" "$STOCK_BOOT" || { echo "-- ERROR: could not copy $UNICA_BOOT_IMAGE"; exit 1; }
 else
-    BOOT_URL="$(curl -s "https://download.lineageos.org/api/v2/devices/$CODENAME/builds" | grep -oE 'https://[^\"]+/boot\.img' | head -n 1)"
+    if [ -n "$UNICA_BOOT_URL" ]; then
+        BOOT_URL="$UNICA_BOOT_URL"
+    else
+        BOOT_URL="$(curl -s "https://download.lineageos.org/api/v2/devices/$CODENAME/builds" | grep -oE 'https://[^\"]+/boot\.img' | head -n 1)"
+    fi
+    [ -n "$BOOT_URL" ] || { echo "-- ERROR: could not find boot.img download link for $CODENAME"; exit 1; }
+    curl -sSL --retry 5 --retry-all-errors --retry-delay 5 -o "$STOCK_BOOT" "$BOOT_URL"
 fi
-[ -n "$BOOT_URL" ] || { echo "-- ERROR: could not find boot.img download link for $CODENAME"; exit 1; }
-curl -sSL --retry 5 --retry-all-errors --retry-delay 5 -o "$STOCK_BOOT" "$BOOT_URL"
 ls -alhZ "$STOCK_BOOT"
 
 # Build the DTBO image, or reuse the one UNICA_DTBO_IMAGE points at.
@@ -113,7 +118,51 @@ cp "$STOCK_BOOT" "$TMP_DIR/boot.img"
     cp "$IMAGE_FILE" kernel
     "$BIN_DIR/magiskboot" repack boot.img boot-repacked.img
     cp boot-repacked.img "$REPACKED_BOOT"
-)
+) || { echo "-- ERROR: could not repack boot.img"; exit 1; }
+
+# vendor_boot (6.12 build): the ROM's vendor_boot with the new kernel's dtb
+# (UNICA_VENDOR_DTB) and first-stage modules (UNICA_VENDOR_MODULES: a depmod'ed
+# dir with modules.load) in lib/modules. UNICA_FSTAB_EROFS=true adds erofs
+# entries for vendor, product and odm to the first-stage fstab.
+REPACKED_VENDOR_BOOT=""
+if [ -n "${UNICA_VENDOR_BOOT_IMAGE:-}" ]; then
+    echo "-- Rebuilding vendor_boot image..."
+    [ -s "$UNICA_VENDOR_DTB" ] || { echo "-- ERROR: no dtb at $UNICA_VENDOR_DTB"; exit 1; }
+    [ -f "$UNICA_VENDOR_MODULES/modules.load" ] || { echo "-- ERROR: no modules.load in $UNICA_VENDOR_MODULES"; exit 1; }
+    VB_TMP="$PWD/$KERNEL_DIR/out/arch/arm64/boot/vbtmp"
+    REPACKED_VENDOR_BOOT="$PWD/$KERNEL_DIR/out/arch/arm64/boot/vendor_boot.img"
+    rm -rf "$VB_TMP"
+    mkdir -p "$VB_TMP"
+    cp "$UNICA_VENDOR_BOOT_IMAGE" "$VB_TMP/vendor_boot.img"
+    (
+        set -e
+        cd "$VB_TMP"
+        "$BIN_DIR/avbtool" erase_footer --image vendor_boot.img
+        "$BIN_DIR/magiskboot" unpack vendor_boot.img
+        [ -f ramdisk.cpio ] || { echo "-- ERROR: vendor_boot has no ramdisk"; exit 1; }
+        cp "$UNICA_VENDOR_DTB" dtb
+        "$BIN_DIR/magiskboot" cpio ramdisk.cpio "rm -r lib/modules" > /dev/null 2>&1 || true
+        CMDS=("mkdir 0755 lib" "mkdir 0755 lib/modules")
+        for f in "$UNICA_VENDOR_MODULES"/*; do
+            [ -f "$f" ] && CMDS+=("add 0644 lib/modules/$(basename "$f") $f")
+        done
+        "$BIN_DIR/magiskboot" cpio ramdisk.cpio "${CMDS[@]}" > /dev/null
+        if [ "${UNICA_FSTAB_EROFS:-false}" = "true" ]; then
+            echo "-- Adding erofs entries for vendor, product and odm to the first-stage fstab..."
+            "$BIN_DIR/magiskboot" cpio ramdisk.cpio "extract first_stage_ramdisk/fstab.qcom fstab.qcom"
+            [ -s fstab.qcom ] || { echo "-- ERROR: vendor_boot has no first_stage_ramdisk/fstab.qcom"; exit 1; }
+            # Each ext4 entry stays first; first-stage mount tries the erofs one next.
+            awk '{ print }
+                 ($2 == "/vendor" || $2 == "/product" || $2 == "/odm") && $3 == "ext4" &&
+                 !seen[$2]++ { $3 = "erofs"; $4 = "ro"; print }' fstab.qcom > fstab.erofs
+            grep -q ' erofs ' fstab.erofs || { echo "-- ERROR: no ext4 vendor/product/odm entries in fstab.qcom"; exit 1; }
+            grep -E '[[:space:]]/(vendor|product|odm)[[:space:]]' fstab.erofs | sed 's/^/   /'
+            "$BIN_DIR/magiskboot" cpio ramdisk.cpio "add 0640 first_stage_ramdisk/fstab.qcom fstab.erofs"
+        fi
+        "$BIN_DIR/magiskboot" repack vendor_boot.img vendor_boot-repacked.img
+        cp vendor_boot-repacked.img "$REPACKED_VENDOR_BOOT"
+    ) || { echo "-- ERROR: could not repack vendor_boot.img"; exit 1; }
+fi
 
 # Stage the UNICA flasher package
 echo "-- Staging UNICA package..."
@@ -121,6 +170,7 @@ rm -rf output
 mkdir -p output/images output/META-INF/com/google/android
 cp "$REPACKED_BOOT" output/images/boot.img
 cp "$KERNEL_DIR/out/arch/arm64/boot/dtbo.img" output/images/dtbo.img
+[ -n "$REPACKED_VENDOR_BOOT" ] && cp "$REPACKED_VENDOR_BOOT" output/images/vendor_boot.img
 echo "# Dummy file; update-binary is a shell script." > output/META-INF/com/google/android/updater-script
 touch output/META-INF/com/google/android/update-binary
 chmod +x scripts/external/update-binary-sm7325.sh

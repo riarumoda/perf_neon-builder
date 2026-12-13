@@ -2,8 +2,12 @@
 
 # KernelSU
 if [ "$KERNELSU" = true ]; then
-  chmod +x scripts/goodies/kernelsu.sh
-  source scripts/goodies/kernelsu.sh
+  if [ "$IS_GKI" = true ]; then
+    source scripts/goodies/kernelsu-gki.sh
+  else
+    chmod +x scripts/goodies/kernelsu.sh
+    source scripts/goodies/kernelsu.sh
+  fi
 fi
 
 # Baseband Guard

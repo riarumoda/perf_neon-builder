@@ -88,6 +88,14 @@ KERNEL_VERSION=$(awk -F'[[:space:]]*=[[:space:]]*' '/^VERSION/{v=$2} /^PATCHLEVE
 export KERNEL_VERSION
 cd ..
 
+# Trees with their own build (toolchain, vendor modules, boot images) run a
+# separate flow instead of the generic one below (TREE_BUILD in the device conf).
+if [ -n "${TREE_BUILD:-}" ]; then
+    [ -f "$TREE_BUILD" ] || { echo "-- ERROR: TREE_BUILD=$TREE_BUILD not found"; exit 1; }
+    source "$TREE_BUILD"
+    exit $?
+fi
+
 # Set up clang compiler
 cd $KERNEL_DIR
 echo "-- Setting up compiler..."
@@ -227,7 +235,9 @@ else
 fi
 echo "-- Compiling the kernel..."
 set -o pipefail
-make -j$(nproc --all) O=out "${MAKE_ARGS[@]}" 2>&1 | tee build.log
+# MAKE_TARGETS (device conf) limits the build, e.g. "Image" for GKI trees whose
+# modules come from the ROM; empty builds the default targets.
+make -j$(nproc --all) O=out "${MAKE_ARGS[@]}" $MAKE_TARGETS 2>&1 | tee build.log
 BUILD_STATUS=$?
 set +o pipefail
 if [ "$BUILD_STATUS" -ne 0 ]; then
@@ -285,6 +295,19 @@ if [[ "$IS_ANYKERNEL3" == "true" ]]; then
         # Simple devices: just replace the two default names.
         sed -i "s/device.name1=sweet/device.name1=$DEVICE_1/" AnyKernel3/anykernel.sh
         sed -i "s/device.name2=sweetin/device.name2=$DEVICE_2/" AnyKernel3/anykernel.sh
+    fi
+    # AK3_KSU_MODULES (device conf): KernelSU module dirs the zip installs to /data/adb/modules
+    if [ -n "$AK3_KSU_MODULES" ]; then
+        echo "-- Adding KernelSU modules to AnyKernel3..."
+        mkdir -p AnyKernel3/ksu_modules
+        for mod_dir in $AK3_KSU_MODULES; do
+            mod_id=$(sed -n 's/^id=//p' "$mod_dir/module.prop")
+            [ -n "$mod_id" ] || { echo "-- ERROR: no id in $mod_dir/module.prop"; exit 1; }
+            echo "   -> $mod_id"
+            cp -r "$mod_dir" "AnyKernel3/ksu_modules/$mod_id"
+        done
+        grep -q '^write_boot;$' AnyKernel3/anykernel.sh || { echo "-- ERROR: write_boot; not found in anykernel.sh"; exit 1; }
+        sed -i '/^write_boot;$/r scripts/external/ak3-ksu-modules.sh' AnyKernel3/anykernel.sh
     fi
     echo "-- Updating kernel build type..."
     sed -i "s/KERNEL_BUILD_TYPE=\"Weekly\"/KERNEL_BUILD_TYPE=\"$BUILD_TYPE\"/" AnyKernel3/anykernel.sh
