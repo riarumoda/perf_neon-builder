@@ -79,13 +79,8 @@ if [ "$REPACK_ON_DEVICE" != "true" ]; then
     echo "-- Downloading stock boot image..."
     mkdir -p "$BIN_DIR/images"
     STOCK_BOOT="$BIN_DIR/images/boot.img"
-    if [ -n "$UNICA_BOOT_URL" ]; then
-        BOOT_URL="$UNICA_BOOT_URL"
-    else
-        BOOT_URL="$(curl -s "https://download.lineageos.org/api/v2/devices/$CODENAME/builds" | grep -oE 'https://[^\"]+/boot\.img' | head -n 1)"
-    fi
-    [ -n "$BOOT_URL" ] || { echo "-- ERROR: could not find boot.img download link for $CODENAME"; exit 1; }
-    curl -sSL --retry 5 --retry-all-errors --retry-delay 5 -o "$STOCK_BOOT" "$BOOT_URL"
+    [ -n "${UNICA_BOOT_URL:-}" ] || { echo "-- ERROR: set UNICA_BOOT_URL or UNICA_REPACK_ON_DEVICE=true"; exit 1; }
+    curl -sSL --retry 5 --retry-all-errors --retry-delay 5 -o "$STOCK_BOOT" "$UNICA_BOOT_URL"
     ls -alhZ "$STOCK_BOOT"
 fi
 
@@ -117,8 +112,10 @@ if [ "$REPACK_ON_DEVICE" = "true" ]; then
     # product and odm to the first-stage fstab.
     echo "-- Staging the on-device repack..."
     [ -s "$IMAGE_FILE" ] || { echo "-- ERROR: no kernel at $IMAGE_FILE"; exit 1; }
-    [ -s "$UNICA_VENDOR_DTB" ] || { echo "-- ERROR: no dtb at $UNICA_VENDOR_DTB"; exit 1; }
-    [ -f "$UNICA_VENDOR_MODULES/modules.load" ] || { echo "-- ERROR: no modules.load in $UNICA_VENDOR_MODULES"; exit 1; }
+    if [ -n "${UNICA_VENDOR_DTB:-}" ]; then
+        [ -s "$UNICA_VENDOR_DTB" ] || { echo "-- ERROR: no dtb at $UNICA_VENDOR_DTB"; exit 1; }
+        [ -f "$UNICA_VENDOR_MODULES/modules.load" ] || { echo "-- ERROR: no modules.load in $UNICA_VENDOR_MODULES"; exit 1; }
+    fi
 else
     # Unpack the stock boot image, replace its kernel and repack it
     echo "-- Rebuilding boot image..."
@@ -144,14 +141,17 @@ rm -rf output
 mkdir -p output/images output/META-INF/com/google/android
 cp "$KERNEL_DIR/out/arch/arm64/boot/dtbo.img" output/images/dtbo.img
 if [ "$REPACK_ON_DEVICE" = "true" ]; then
-    mkdir -p output/repack/modules
+    mkdir -p output/repack
     cp "$IMAGE_FILE" output/repack/kernel
-    cp "$UNICA_VENDOR_DTB" output/repack/dtb
     cp "$BIN_DIR/magiskboot-arm64" output/repack/magiskboot
-    for f in "$UNICA_VENDOR_MODULES"/*; do
-        [ -f "$f" ] && cp "$f" output/repack/modules/
-    done
-    [ "${UNICA_FSTAB_EROFS:-false}" = "true" ] && : > output/repack/fstab-erofs
+    if [ -n "${UNICA_VENDOR_DTB:-}" ]; then
+        mkdir -p output/repack/modules
+        cp "$UNICA_VENDOR_DTB" output/repack/dtb
+        for f in "$UNICA_VENDOR_MODULES"/*; do
+            [ -f "$f" ] && cp "$f" output/repack/modules/
+        done
+        [ "${UNICA_FSTAB_EROFS:-false}" = "true" ] && : > output/repack/fstab-erofs
+    fi
 else
     cp "$REPACKED_BOOT" output/images/boot.img
 fi
