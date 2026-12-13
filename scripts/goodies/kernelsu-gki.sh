@@ -52,6 +52,16 @@ print("   -> guarded %d smap_gather_stats() calls" % n)
 PY
     rm -f fs/proc/task_mmu.c.rej
 fi
+if [ -f kernel/sys.c.rej ] &&
+    [ "$(grep -c '^@@' kernel/sys.c.rej)" = "1" ] && grep -q 'newuname' kernel/sys.c.rej &&
+    ! grep -q 'susfs_spoof_uname' kernel/sys.c; then
+    echo "-- KernelSU: Adapting SUSFS spoof_uname to kernel/sys.c..."
+    sed -i 's/^SYSCALL_DEFINE1(newuname,/#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME\nextern struct static_key_false susfs_is_uname_spoof_buffer_set;\nextern void susfs_spoof_uname(struct new_utsname* tmp);\n#endif\n\n&/' kernel/sys.c
+    sed -i '/^SYSCALL_DEFINE1(newuname,/,/^}/ s/^\(\t*\)memcpy(&tmp, utsname(), sizeof(tmp));/&\n#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME\n\1if (static_branch_likely(\&susfs_is_uname_spoof_buffer_set))\n\1\tsusfs_spoof_uname(\&tmp);\n#endif/' kernel/sys.c
+    [ "$(grep -c 'susfs_spoof_uname' kernel/sys.c)" = "2" ] ||
+        { echo "-- Fatal: could not adapt newuname() for SUSFS!"; exit 1; }
+    rm -f kernel/sys.c.rej
+fi
 REJECTS="$(find . -name '*.rej' -not -path './out/*')"
 if [ -n "$REJECTS" ]; then
     cat susfs_patch.log
