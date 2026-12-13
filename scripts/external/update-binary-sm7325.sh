@@ -58,8 +58,10 @@ if [ -d "$TMPDIR/repack" ]; then
   REPACK="$TMPDIR/repack";
   MB="$REPACK/magiskboot";
   chmod 0755 "$MB";
-  [ -s "$REPACK/kernel" ] && [ -s "$REPACK/dtb" ] && [ -f "$REPACK/modules/modules.load" ] ||
-    abort "- The zip is incomplete, aborting...";
+  [ -s "$REPACK/kernel" ] || abort "- The zip is incomplete, aborting...";
+  if [ -s "$REPACK/dtb" ]; then
+    [ -f "$REPACK/modules/modules.load" ] || abort "- The zip is incomplete, aborting...";
+  fi;
   ui_print "- Repacking boot with the new kernel...";
   mkdir -p "$REPACK/boot";
   cd "$REPACK/boot" || abort "- Could not enter $REPACK/boot, aborting...";
@@ -69,6 +71,9 @@ if [ -d "$TMPDIR/repack" ]; then
   cp -f "$REPACK/kernel" kernel;
   "$MB" repack boot.img new-boot.img > /dev/null 2>&1 || abort "- Could not repack boot, aborting...";
   set_progress 35;
+  cd /;
+  mv "$REPACK/boot/new-boot.img" "$TMPDIR/boot.img";
+  if [ -s "$REPACK/dtb" ]; then
   ui_print "- Repacking vendor_boot with the new dtb and modules...";
   mkdir -p "$REPACK/vendor_boot";
   cd "$REPACK/vendor_boot" || abort "- Could not enter $REPACK/vendor_boot, aborting...";
@@ -112,8 +117,8 @@ if [ -d "$TMPDIR/repack" ]; then
   fi;
   "$MB" repack vendor_boot.img new-vendor_boot.img > /dev/null 2>&1 || abort "- Could not repack vendor_boot, aborting...";
   cd /;
-  mv "$REPACK/boot/new-boot.img" "$TMPDIR/boot.img";
   mv "$REPACK/vendor_boot/new-vendor_boot.img" "$TMPDIR/vendor_boot.img";
+  fi;
 fi;
 set_progress 50;
 ui_print "- Flashing boot.img...";
