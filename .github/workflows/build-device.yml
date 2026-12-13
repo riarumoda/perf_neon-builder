@@ -104,7 +104,7 @@ jobs:
         if: always()
         run: ccache -s -v || true
 
-      # Saved even when the build fails, so a later failure (packaging, realboot)
+      # Saved even when the build fails, so a later failure (packaging)
       # does not throw away the compile cache.
       - name: Save ccache
         if: always() && steps.ccache-restore.outputs.cache-primary-key != ''

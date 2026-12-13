@@ -6,9 +6,11 @@
 # The tree builds with plain make (a52sxq_defconfig): Image, modules and the
 # yupik-a52sxq device tree. A 6.12 kernel cannot boot on the ROM's 5.4
 # vendor_boot (5.4 dtb, no 6.12 modules), so the 5.4 UNICA flasher
-# (scripts/external/unica-sm7325.sh) repacks the ROM's own boot and vendor_boot
-# from the DUMP repo: the new Image into boot, the new dtb and the first-stage
-# modules (the tree's scripts/gen_vendor_boot_modules.py) into vendor_boot.
+# (scripts/external/unica-sm7325.sh) repacks the boot and vendor_boot already
+# on the phone, in recovery: the new Image into boot, the new dtb and the
+# first-stage modules (the tree's scripts/gen_vendor_boot_modules.py) into
+# vendor_boot. The ROM keeps its own ramdisks and boot header, so one zip fits
+# Android 16 and Android 17 ROMs alike.
 
 REPO_ROOT="$PWD"
 TC="$REPO_ROOT/toolchain"        # cached by CI under a hash of scripts/gki/toolchain.env
@@ -139,21 +141,6 @@ if command -v ccache &> /dev/null; then
     echo "-- Enabling ccache ($(ccache --version | head -n 1), $CCACHE_DIR, max $CCACHE_MAXSIZE)"
 fi
 
-# --- DUMP: the ROM's boot/vendor_boot/dtbo ----------------------------------
-if [ -n "${REALBOOT_DUMP_DIR:-}" ]; then
-    DUMP_DIR="$(cd "$REALBOOT_DUMP_DIR" && pwd)" || fail "REALBOOT_DUMP_DIR=$REALBOOT_DUMP_DIR not found"
-else
-    echo "-- Fetching DUMP from $REALBOOT_DUMP_REPO..."
-    DUMP_DIR="$REPO_ROOT/realboot-dump"
-    rm -rf "$DUMP_DIR"
-    GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone -q --depth=1 "https://github.com/${REALBOOT_DUMP_REPO}.git" "$DUMP_DIR" ||
-        fail "could not clone $REALBOOT_DUMP_REPO"
-fi
-for f in boot.img vendor_boot.img; do
-    [ -f "$DUMP_DIR/$f" ] || fail "DUMP has no $f"
-done
-(cd "$DUMP_DIR" && sha256sum boot.img vendor_boot.img | sed 's/^/   /')
-
 # --- Patches and goodies -----------------------------------------------------
 export FINAL_DEFCONFIG="arch/arm64/configs/$MAIN_DEFCONFIG"
 [ -f "$KERNEL_DIR/$FINAL_DEFCONFIG" ] || fail "no $FINAL_DEFCONFIG in $KERNEL_DIR"
@@ -240,10 +227,9 @@ cd "$REPO_ROOT" || exit 1
     echo "NOMOUNT_VER=${NOMOUNT_VER:-N/A}"
 } >> release_info.txt
 
-# --- Flashable zip: the 5.4 UNICA flasher, plus vendor_boot ------------------
-UNICA_BOOT_IMAGE="$DUMP_DIR/boot.img"
+# --- Flashable zip: the 5.4 UNICA flasher, repacking on the phone ----------
+UNICA_REPACK_ON_DEVICE="true"
 UNICA_DTBO_IMAGE="out/arch/arm64/boot/dtbo.img"
-UNICA_VENDOR_BOOT_IMAGE="$DUMP_DIR/vendor_boot.img"
 UNICA_VENDOR_DTB="$PWD/$KERNEL_DIR/$QCOM_DTS/$A52_DTB"
 UNICA_VENDOR_MODULES="$SEL"
 source scripts/external/unica-sm7325.sh
