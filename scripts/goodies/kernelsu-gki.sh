@@ -92,4 +92,8 @@ set_config "$FINAL_DEFCONFIG" \
 else
     echo "-- KernelSU: SUSFS skipped (SUSFS=false)"
 fi
+
+# Apply Lineage Hide after the SUSFS configs are in place
+echo "-- KernelSU: Applying Lineage Hide..."
+lineage_hide_apply "$PWD"
 cd ..
