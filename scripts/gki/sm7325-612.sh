@@ -1,10 +1,10 @@
 #!/bin/bash
-# a52sxq Linux 6.12 (android16-6.12 GKI, taoyao-based tree): built apart from
+# SM7325 Linux 6.12 (android16-6.12 GKI, taoyao-based tree: a52sxq, m52xq): built apart from
 # the 5.4 flow. Sourced by build.sh right after the clone (TREE_BUILD in the
 # device conf).
 #
-# The tree builds with plain make (a52sxq_defconfig): Image, modules and the
-# yupik-a52sxq device tree. A 6.12 kernel cannot boot on the ROM's 5.4
+# The tree builds with plain make (MAIN_DEFCONFIG): Image, modules and the
+# device tree (SM7325_DTB, SM7325_DTBO). A 6.12 kernel cannot boot on the ROM's 5.4
 # vendor_boot (5.4 dtb, no 6.12 modules), so the 5.4 UNICA flasher
 # (scripts/external/unica-sm7325.sh) repacks the boot and vendor_boot already
 # on the phone, in recovery: the new Image into boot, the new dtb and the
@@ -182,10 +182,10 @@ fi
 command -v ccache &> /dev/null && ccache -s || true
 
 QCOM_DTS="out/arch/arm64/boot/dts/vendor/qcom"
-for f in "$A52_DTB" "$A52_DTBO"; do
+for f in "$SM7325_DTB" "$SM7325_DTBO"; do
     [ -s "$QCOM_DTS/$f" ] || fail "no $QCOM_DTS/$f"
 done
-python3 "$TC/mkdtboimg.py" create out/arch/arm64/boot/dtbo.img "$QCOM_DTS/$A52_DTBO" || fail "could not make dtbo.img"
+python3 "$TC/mkdtboimg.py" create out/arch/arm64/boot/dtbo.img "$QCOM_DTS/$SM7325_DTBO" || fail "could not make dtbo.img"
 
 # --- First-stage modules for vendor_boot -------------------------------------
 echo "-- Selecting vendor_boot modules..."
@@ -230,7 +230,7 @@ cd "$REPO_ROOT" || exit 1
 # --- Flashable zip: the 5.4 UNICA flasher, repacking on the phone ----------
 UNICA_REPACK_ON_DEVICE="true"
 UNICA_DTBO_IMAGE="out/arch/arm64/boot/dtbo.img"
-UNICA_VENDOR_DTB="$PWD/$KERNEL_DIR/$QCOM_DTS/$A52_DTB"
+UNICA_VENDOR_DTB="$PWD/$KERNEL_DIR/$QCOM_DTS/$SM7325_DTB"
 UNICA_VENDOR_MODULES="$SEL"
 source scripts/external/unica-sm7325.sh
 echo "-- Done: $ZIPNAME"
