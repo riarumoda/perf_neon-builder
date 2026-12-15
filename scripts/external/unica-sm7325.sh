@@ -108,8 +108,8 @@ if [ "$REPACK_ON_DEVICE" = "true" ]; then
     # Staged for the flasher: the kernel, the vendor_boot dtb
     # (UNICA_VENDOR_DTB), the first-stage modules (UNICA_VENDOR_MODULES: a
     # depmod'ed dir with modules.load) and the arm64 magiskboot.
-    # UNICA_FSTAB_EROFS=true makes the flasher add erofs entries for vendor,
-    # product and odm to the first-stage fstab.
+    # The flasher adds erofs first-stage fstab entries for the partitions it
+    # finds erofs on.
     echo "-- Staging the on-device repack..."
     [ -s "$IMAGE_FILE" ] || { echo "-- ERROR: no kernel at $IMAGE_FILE"; exit 1; }
     if [ -n "${UNICA_VENDOR_DTB:-}" ]; then
@@ -150,7 +150,6 @@ if [ "$REPACK_ON_DEVICE" = "true" ]; then
         for f in "$UNICA_VENDOR_MODULES"/*; do
             [ -f "$f" ] && cp "$f" output/repack/modules/
         done
-        [ "${UNICA_FSTAB_EROFS:-false}" = "true" ] && : > output/repack/fstab-erofs
     fi
 else
     cp "$REPACKED_BOOT" output/images/boot.img
