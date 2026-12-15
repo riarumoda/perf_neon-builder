@@ -48,6 +48,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SM8150) | ✅ w/ SUSFS | ✅ | ✅ | ✅ |
 | BoneMachine (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
 | LineageOS 6.12 GKI (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
+| ColorOS 6.12 GKI (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
    
 **File Namings**   
 `neon-<OS/KernelName>-<DeviceName>-<Platform>-<BuildDate>.zip`   
@@ -79,6 +80,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | LineageOS (SM8150) | OnePlus 7 Pro (guacamole), OnePlus 7 (guacamoleb), OnePlus 7T Pro (hotdog), OnePlus 7T (hotdogb) | Android 13 ~ Android 17 |
 | BoneMachine (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 13 ~ Android 17 |
 | LineageOS 6.12 GKI (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 16 ~ Android 17 |
+| ColorOS 6.12 GKI (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 16 ~ Android 17 |
 
 **Notes**   
 - Looking for davinci? I moved davinci support from here to [Nebula Kernel Builder](https://github.com/Drsexo/davinci_kernel) instead.
@@ -87,7 +89,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 - LineageOS (SM6150) & CrDroid (SM6150) can also be used on RANDOMSCAPE/MINKAN ROM Builds.   
 - LineageOS (SM6125) & LineageOS (SM7325) kernel might run on PixelOS for the respective device.
 - Mi-Thorium and SouthWest-NG kernels doesn't have any OS constraints.   
-- LineageOS 6.12 GKI (SM7325) is built from the taoyao-based 6.12 tree (`linux-6.12`, `a52sxq_defconfig`) and flashed with the 5.4 UNICA flasher, which writes `boot`, `vendor_boot` and `dtbo`: in recovery it repacks the `boot` and `vendor_boot` already on the phone with the new kernel, the a52sxq dtb and the first-stage modules, since a 6.12 kernel cannot boot on the 5.4 `vendor_boot`. The ROM keeps its own ramdisks and boot header, so the same zip works on Android 16 and Android 17 ROMs. The flasher makes no backup: to go back to 5.4, flash the ROM's own `boot`, `vendor_boot` and `dtbo`, then a 5.4 kernel zip. There are two 6.12 zips: `neon-lineage612-…` keeps the ROM's first-stage fstab for ext4/f2fs ROMs, and `neon-lineage612-erofs-…` adds erofs entries for vendor, product and odm for EROFS ROMs.
+- LineageOS 6.12 GKI (SM7325) is built from the taoyao-based 6.12 tree (`linux-6.12`, `a52sxq_defconfig`) and flashed with the 5.4 UNICA flasher, which writes `boot`, `vendor_boot` and `dtbo`: in recovery it repacks the `boot` and `vendor_boot` already on the phone with the new kernel, the a52sxq dtb and the first-stage modules, since a 6.12 kernel cannot boot on the 5.4 `vendor_boot`. The ROM keeps its own ramdisks and boot header, so the same zip works on Android 16 and Android 17 ROMs. The flasher makes no backup: to go back to 5.4, flash the ROM's own `boot`, `vendor_boot` and `dtbo`, then a 5.4 kernel zip. There are two 6.12 zips: `neon-lineage612-…` keeps the ROM's first-stage fstab for ext4/f2fs ROMs, and `neon-lineage612-erofs-…` adds erofs entries for vendor, product and odm for EROFS ROMs. ColorOS ports get `neon-coloros612-…`, built from the `linux-6.12-coloros` branch (ColorOS FOD/AOD and touchpanel gesture interfaces) with the same erofs entries.
 - Legacy label on SouthWest-NG is used to boot A16 and older OS with kernel 4.19 inside of it, without dynamic partition. Main is used to boot Android 17 and newer whether it's partition being dynamic or not.
 - Don't forget to flash appender after flashing the kernel if you're using bootloader bypass exploit on MSM8937 devices.
 - On MIUI (SM6150), BPF Spoofed Build can be used to boots up HyperOS2 Android 15 and up, meanwhile for Stock ROMs & Ported MIUI 14/HyperOS 1 Android 13/14 you can use the Non-BPF Spoofed Build.
