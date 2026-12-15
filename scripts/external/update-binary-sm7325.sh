@@ -91,27 +91,46 @@ if [ -d "$TMPDIR/repack" ]; then
     "$MB" cpio ramdisk.cpio "$@" > /dev/null 2>&1;
   }
   add_modules || abort "- Could not add the modules to vendor_boot, aborting...";
-  if [ -f "$REPACK/fstab-erofs" ]; then
-    ui_print "- Adding erofs entries for vendor, product and odm to the first-stage fstab...";
-    "$MB" cpio ramdisk.cpio "extract first_stage_ramdisk/fstab.qcom fstab.qcom" > /dev/null 2>&1;
-    [ -s fstab.qcom ] || abort "- vendor_boot has no first_stage_ramdisk/fstab.qcom, aborting...";
+  # EROFS ROMs: for each of vendor, product and odm whose partition holds an
+  # erofs image (magic e2e1f5e0 at byte 1024), add an erofs entry after the
+  # ext4 one in the first-stage fstab. A partition that is not mapped in
+  # recovery gets the entry too: the ext4 entry stays first, so an ext4 ROM
+  # still mounts it. Entries the fstab already has (a reflash) are kept as is.
+  part_fs() {
+    local dev magic;
+    for dev in /dev/block/mapper/$1 /dev/block/mapper/$1$(getprop ro.boot.slot_suffix) $BLOCK/$1; do
+      [ -b "$dev" ] || continue;
+      magic=$(dd if="$dev" bs=1 skip=1024 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n');
+      [ "$magic" = "e2e1f5e0" ] && echo erofs || echo other;
+      return;
+    done;
+    echo unknown;
+  }
+  "$MB" cpio ramdisk.cpio "extract first_stage_ramdisk/fstab.qcom fstab.qcom" > /dev/null 2>&1;
+  [ -s fstab.qcom ] || abort "- vendor_boot has no first_stage_ramdisk/fstab.qcom, aborting...";
+  add_erofs=" ";
+  for p in vendor product odm; do
+    grep -qE "[[:space:]]/$p[[:space:]]+erofs[[:space:]]" fstab.qcom && continue;
+    case "$(part_fs $p)" in
+      erofs) ui_print "- $p is erofs"; add_erofs="$add_erofs/$p ";;
+      unknown) ui_print "- $p is not mapped, adding its erofs entry anyway"; add_erofs="$add_erofs/$p ";;
+    esac;
+  done;
+  if [ "$add_erofs" != " " ]; then
+    ui_print "- Adding erofs entries to the first-stage fstab...";
     set -f;
     seen=" ";
     while IFS= read -r line || [ -n "$line" ]; do
       echo "$line";
       set -- $line;
-      case "$2" in
-        /vendor|/product|/odm)
-          if [ "$3" = "ext4" ] && [ "${seen#* $2 }" = "$seen" ]; then
-            seen="$seen$2 ";
-            mnt_src="$1"; mnt_dst="$2";
-            shift 4;
-            echo "$mnt_src $mnt_dst erofs ro $*";
-          fi;;
-      esac;
+      if [ "$3" = "ext4" ] && [ "${add_erofs#* $2 }" != "$add_erofs" ] && [ "${seen#* $2 }" = "$seen" ]; then
+        seen="$seen$2 ";
+        mnt_src="$1"; mnt_dst="$2";
+        shift 4;
+        echo "$mnt_src $mnt_dst erofs ro $*";
+      fi;
     done < fstab.qcom > fstab.erofs;
     set +f;
-    grep -q ' erofs ' fstab.erofs || abort "- No ext4 vendor, product or odm entries in fstab.qcom, aborting...";
     "$MB" cpio ramdisk.cpio "add 0640 first_stage_ramdisk/fstab.qcom fstab.erofs" > /dev/null 2>&1 ||
       abort "- Could not update the first-stage fstab, aborting...";
   fi;

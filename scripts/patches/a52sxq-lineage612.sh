@@ -1,6 +1,6 @@
 #!/bin/bash
 # isaiahscape SM7325 (a52sxq) Linux 6.12 GKI patches, taoyao-based tree (tree
-# build: scripts/gki/a52sxq-612.sh). The tree's a52sxq_defconfig already has
+# build: scripts/gki/sm7325-612.sh). The tree's a52sxq_defconfig already has
 # Rust, EROFS and LOCALVERSION_AUTO off; nothing to patch for now.
 
 cd "$KERNEL_DIR" || exit 1
