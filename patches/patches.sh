@@ -59,3 +59,55 @@ set_config() {
 # Patcher - 2.0
 echo " -- Applying device specific patches..."
 source "patches/$DEVICE/$OS.sh" || { echo "-- ERROR: could not load device patches"; exit 1; }
+
+# Lineage Hide procfs scrub: rewrite LineageOS names in procfs path output
+# (fs/proc/base.c, fs/seq_file.c) and scrub the dirty suffix. Does not require
+# KernelSU, so it runs here with the device patches instead of in goodies.
+lineage_hide_procfs() {
+    local tree="$1"
+    local dir script patcher
+
+    echo " -- Applying Lineage Hide procfs scrub..."
+    dir=$(mktemp -d) || { echo "-- Fatal: could not create temp dir for Lineage Hide!"; exit 1; }
+    script="add_sus_lineage_hide.sh"
+    if ! curl -fsSL --retry 3 \
+        "https://raw.githubusercontent.com/3515615107/Lineage_Hide/refs/heads/main/scripts/patch/$script" \
+        -o "$dir/$script"; then
+        echo "-- Fatal: could not download Lineage Hide $script!"
+        rm -rf "$dir"
+        exit 1
+    fi
+
+    patcher="$dir/$script"
+    # Device patch scripts already neutralize the dirty suffix with a bare ":",
+    # and some trees never had the marker at all. The upstream patcher only
+    # recognizes the bare printf or its ": printf ..." form, so skip just the
+    # setlocalversion scrub and keep the procfs patch.
+    if [ -f "$tree/scripts/setlocalversion" ] &&
+       ! grep -qF "printf '%s' -dirty" "$tree/scripts/setlocalversion"; then
+        echo "-- Lineage Hide: Dirty suffix already scrubbed or unsupported, skipping setlocalversion..."
+        python3 - "$patcher" <<'PY' || { echo "-- Fatal: could not adapt Lineage Hide patcher!"; rm -rf "$dir"; exit 1; }
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+anchor = "\nresults = []\n"
+override = (
+    "\ndef plan_setlocalversion_apply(text):\n"
+    "    return text, \"skipped\"\n"
+)
+if anchor not in src:
+    raise SystemExit("cannot find results marker in patcher")
+open(path, "w").write(src.replace(anchor, override + anchor, 1))
+PY
+    fi
+
+    if ! bash "$patcher" "$tree"; then
+        echo "-- Fatal: Lineage Hide procfs patcher failed!"
+        rm -rf "$dir"
+        exit 1
+    fi
+
+    rm -rf "$dir"
+}
+lineage_hide_procfs "$PWD/$KERNEL_DIR"
