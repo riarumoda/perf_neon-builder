@@ -182,10 +182,14 @@ fi
 command -v ccache &> /dev/null && ccache -s || true
 
 QCOM_DTS="out/arch/arm64/boot/dts/vendor/qcom"
-for f in "$SM7325_DTB" "$SM7325_DTBO"; do
-    [ -s "$QCOM_DTS/$f" ] || fail "no $QCOM_DTS/$f"
+# SM7325_DTBO may list several board overlays: dtbo.img keeps their order.
+DTBO_FILES=()
+for f in $SM7325_DTBO; do DTBO_FILES+=("$QCOM_DTS/$f"); done
+[ "${#DTBO_FILES[@]}" -gt 0 ] || fail "SM7325_DTBO is empty"
+for f in "$QCOM_DTS/$SM7325_DTB" "${DTBO_FILES[@]}"; do
+    [ -s "$f" ] || fail "no $f"
 done
-python3 "$TC/mkdtboimg.py" create out/arch/arm64/boot/dtbo.img "$QCOM_DTS/$SM7325_DTBO" || fail "could not make dtbo.img"
+python3 "$TC/mkdtboimg.py" create out/arch/arm64/boot/dtbo.img "${DTBO_FILES[@]}" || fail "could not make dtbo.img"
 
 # --- First-stage modules for vendor_boot -------------------------------------
 echo "-- Selecting vendor_boot modules..."
