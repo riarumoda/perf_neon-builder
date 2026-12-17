@@ -145,7 +145,7 @@ fi
 export FINAL_DEFCONFIG="arch/arm64/configs/$MAIN_DEFCONFIG"
 [ -f "$KERNEL_DIR/$FINAL_DEFCONFIG" ] || fail "no $FINAL_DEFCONFIG in $KERNEL_DIR"
 echo "-- Loading device specific patches..."
-source scripts/patches.sh
+source patches/patches.sh
 echo "-- Loading goodies..."
 source scripts/goodies.sh
 
