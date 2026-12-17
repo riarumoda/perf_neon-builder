@@ -48,6 +48,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | BoneMachine (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
 | LineageOS 6.12 GKI (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
 | ColorOS 6.12 GKI (SM7325) | ✅ w/ SUSFS | ✅ | ✅ | ❌ |
+| RiaruKernel (SM6150) | ✅ w/ SUSFS | ✅ | ✅ | *️⃣ |
    
 **File Namings**   
 `neon-<OS/KernelName>-<DeviceName>-<Platform>-<BuildDate>.zip`   
@@ -59,7 +60,8 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 
 **Notes**
 - During the usage of Droidspaces with systemd-based distros, mask the `NetworkManager` and `wpa_supplicant` systemd services to avoid overriding whos owning the wifi device, a.k.a NetworkManager will take control of the wifi device and android will not be able to connect to wifi until you masked the systemd services.   
-- CrDroid (SM6150) and LineageOS (SM6125) Droidspaces support have been marked "Yellow" because of the new Resources Limiter features of Droidspaces 7.0.0, and this feature is incompatible with said kernels because said kernels have Qualcomm WALT feature enabled by default, and CFS_BANDWIDTH is NOT compatible with Qualcomm WALT enabled.   
+- CrDroid (SM6150) and LineageOS (SM6125) Droidspaces support have been marked 🟡 because of the new Resources Limiter features of Droidspaces 7.0.0, and this feature is incompatible with said kernels because said kernels have Qualcomm WALT feature enabled by default, and CFS_BANDWIDTH is NOT compatible with Qualcomm WALT enabled.   
+- RiaruKernel (SM6150) (MIUI and ColorOS) has Droidspaces support marked *️⃣ because it is already built into the kernel source.   
 
 # Compatibility
 **Supported device list**   
@@ -79,6 +81,7 @@ This kernel follows weekly builds of LineageOS, you will get a new kernel build 
 | BoneMachine (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 13 ~ Android 17 |
 | LineageOS 6.12 GKI (SM7325) | Samsung Galaxy A52s 5G (a52sxq), Samsung Galaxy M52 (m52xq) | Android 16 ~ Android 17 |
 | ColorOS 6.12 GKI (SM7325) | Samsung Galaxy A52s 5G (a52sxq) | Android 16 ~ Android 17 |
+| RiaruKernel (SM6150) | Redmi Note 10 Pro/Pro Max (sweet) | Android 11 ~ Android 17 |
 
 **Notes**   
 - Looking for davinci? I moved davinci support from here to [Nebula Kernel Builder](https://github.com/Drsexo/davinci_kernel) instead.
