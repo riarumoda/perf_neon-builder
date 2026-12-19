@@ -199,8 +199,4 @@ unstatic "security/selinux/hooks.c" "struct security_operations selinux_ops"
 unstatic "security/selinux/hooks.c" "int inode_doinit_with_dentry"
 unstatic "security/selinux/ss/services.c" "void security_dump_masked_av"
 unstatic "security/selinux/ss/services.c" "void context_struct_compute_av"
-
-# Apply Lineage Hide after the SELinux symbols are unstatic'd
-echo "-- KernelSU: Applying Lineage Hide..."
-lineage_hide_apply "$PWD"
 cd ..

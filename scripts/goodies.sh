@@ -2,7 +2,6 @@
 
 # KernelSU
 if [ "$KERNELSU" = true ]; then
-  source scripts/goodies/lineage_hide.sh
   if [ "$IS_GKI" = true ]; then
     source scripts/goodies/kernelsu-gki.sh
   else

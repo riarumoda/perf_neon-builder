@@ -62,7 +62,7 @@ source "patches/$DEVICE/$OS.sh" || { echo "-- ERROR: could not load device patch
 
 # Lineage Hide procfs scrub: rewrite LineageOS names in procfs path output
 # (fs/proc/base.c, fs/seq_file.c) and scrub the dirty suffix. Does not require
-# KernelSU, so it runs here with the device patches instead of in goodies.
+# KernelSU, so it runs here with the device patches independently of goodies.
 lineage_hide_procfs() {
     local tree="$1"
     local dir script patcher
