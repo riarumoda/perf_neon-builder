@@ -107,6 +107,10 @@ for script in add_sus_lineage_hide.sh selinux_hide_expand.sh; do
     fi
 done
 
+# BakaSU moved the lines around ksu_selinux_superblock() in
+# selinux_hide_auto.c, so the setxattr hunk needs one line of fuzz to land.
+sed -i 's/--fuzz=0/--fuzz=1/g' "$lineage_hide_dir/selinux_hide_expand.sh"
+
 # Device patch scripts already neutralize the dirty suffix with a bare ":",
 # and some trees (e.g. 6.12) use a marker format the upstream patcher does not
 # recognize. Skip just the setlocalversion scrub and keep the procfs patch.
