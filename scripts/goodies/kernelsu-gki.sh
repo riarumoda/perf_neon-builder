@@ -93,4 +93,54 @@ else
     echo "-- KernelSU: SUSFS skipped (SUSFS=false)"
 fi
 
+# Apply Lineage Hide. The upstream patchers live under scripts/kernel_patch:
+# add_sus_lineage_hide.sh scrubs ROM names from procfs path output,
+# selinux_hide_expand.sh hardens the KernelSU selinux_hide probes.
+echo "-- KernelSU: Applying Lineage Hide..."
+LINEAGE_HIDE_RAW="https://raw.githubusercontent.com/3515615107/Lineage_Hide/refs/heads/main/scripts/kernel_patch"
+lineage_hide_dir=$(mktemp -d) || { echo "-- Fatal: could not create temp dir for Lineage Hide!"; exit 1; }
+for script in add_sus_lineage_hide.sh selinux_hide_expand.sh; do
+    if ! curl -fsSL --retry 3 "$LINEAGE_HIDE_RAW/$script" -o "$lineage_hide_dir/$script"; then
+        echo "-- Fatal: could not download Lineage Hide $script!"
+        rm -rf "$lineage_hide_dir"
+        exit 1
+    fi
+done
+
+# Device patch scripts already neutralize the dirty suffix with a bare ":",
+# and some trees (e.g. 6.12) use a marker format the upstream patcher does not
+# recognize. Skip just the setlocalversion scrub and keep the procfs patch.
+if [ -f scripts/setlocalversion ] && ! {
+    grep -qF "printf '%s' -dirty" scripts/setlocalversion &&
+    { grep -qF "} | grep -qvE '^(.. )?scripts/package'; then" scripts/setlocalversion ||
+      grep -qF 'case "$hgid" in' scripts/setlocalversion; }
+}; then
+    echo "-- Lineage Hide: Dirty suffix already scrubbed or unsupported, skipping setlocalversion..."
+    python3 - "$lineage_hide_dir/add_sus_lineage_hide.sh" <<'PY' || { echo "-- Fatal: could not adapt Lineage Hide patcher!"; rm -rf "$lineage_hide_dir"; exit 1; }
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+anchor = "\nresults = []\n"
+override = (
+    "\ndef plan_setlocalversion_apply(text):\n"
+    "    return text, \"skipped\"\n"
+)
+if anchor not in src:
+    raise SystemExit("cannot find results marker in patcher")
+open(path, "w").write(src.replace(anchor, override + anchor, 1))
+PY
+fi
+
+if ! bash "$lineage_hide_dir/add_sus_lineage_hide.sh" "$PWD"; then
+    echo "-- Fatal: Lineage Hide procfs patcher failed!"
+    rm -rf "$lineage_hide_dir"
+    exit 1
+fi
+if ! bash "$lineage_hide_dir/selinux_hide_expand.sh" "$PWD"; then
+    echo "-- Fatal: Lineage Hide SELinux patcher failed!"
+    rm -rf "$lineage_hide_dir"
+    exit 1
+fi
+rm -rf "$lineage_hide_dir"
 cd ..
