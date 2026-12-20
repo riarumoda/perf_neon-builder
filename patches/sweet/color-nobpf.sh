@@ -19,7 +19,7 @@ sed -i -e 's/qcom,mdss-pan-physical-width-dimension = <695>;/qcom,mdss-pan-physi
        arch/arm64/boot/dts/qcom/xiaomi/sweet/dsi-panel-k6-38-0e-0b-fhd-dsc-video.dtsi
 
 echo "-- Raising minimum backlight level..."
-sed -i 's/qcom,mdss-dsi-bl-min-level = <4>;/qcom,mdss-dsi-bl-min-level = <47>;/' \
+sed -i 's/qcom,mdss-dsi-bl-min-level = <4>;/qcom,mdss-dsi-bl-min-level = <24>;/' \
        arch/arm64/boot/dts/qcom/xiaomi/sweet/sweet-sdmmagpie.dtsi
 
 cd ..
