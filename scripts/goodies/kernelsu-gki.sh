@@ -17,8 +17,11 @@ echo "-- KernelSU: Running setup script..."
 curl -LSs --fail --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" "$KSU_SETUP_URI" | bash -s "$KSU_SETUP_BRANCH" &> /dev/null || { echo "-- Fatal: KSU setup script failed to download/run!"; exit 1; }
 
 # Apply SUSFS (SUSFS=false in the device conf skips it: KernelSU then keeps its
-# default hooks)
-if [ "${SUSFS:-true}" = "true" ]; then
+# default hooks). Trees that already carry the SUSFS hooks (taoyao-based 6.12
+# since v0.35) are left alone: the patch would reject on every file.
+if [ "${SUSFS:-true}" = "true" ] && [ -f fs/susfs.c ] && grep -q 'susfs\.o' fs/Makefile; then
+    echo "-- KernelSU: SUSFS $(sed -n 's/^#define SUSFS_VERSION "\(.*\)"$/\1/p' include/linux/susfs.h) is already in the tree, not patching"
+elif [ "${SUSFS:-true}" = "true" ]; then
 echo "-- KernelSU: Applying SUSFS ($SUSFS_BRANCH)..."
 for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
     curl -fsSL --retry 3 "$SUSFS_RAW/$f" -o "$f" || { echo "-- Fatal: could not download SUSFS $f"; exit 1; }
