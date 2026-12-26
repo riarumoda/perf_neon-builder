@@ -201,11 +201,11 @@ unstatic "security/selinux/ss/services.c" "void security_dump_masked_av"
 unstatic "security/selinux/ss/services.c" "void context_struct_compute_av"
 
 # Apply Lineage Hide after the SELinux symbols are unstatic'd. The upstream
-# patchers moved to scripts/kernel_patch: add_sus_lineage_hide.sh scrubs ROM
+# patchers moved to patchs: add_sus_lineage_hide.sh scrubs ROM
 # names from procfs path output, selinux_hide_expand.sh hardens the KernelSU
 # selinux_hide probes.
 echo "-- KernelSU: Applying Lineage Hide..."
-LINEAGE_HIDE_RAW="https://raw.githubusercontent.com/3515615107/Lineage_Hide/refs/heads/main/scripts/kernel_patch"
+LINEAGE_HIDE_RAW="https://raw.githubusercontent.com/3515615107/Lineage_Hide/refs/heads/main/patchs"
 lineage_hide_dir=$(mktemp -d) || { echo "-- Fatal: could not create temp dir for Lineage Hide!"; exit 1; }
 for script in add_sus_lineage_hide.sh selinux_hide_expand.sh; do
     if ! curl -fsSL --retry 3 "$LINEAGE_HIDE_RAW/$script" -o "$lineage_hide_dir/$script"; then
