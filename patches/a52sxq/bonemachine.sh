@@ -7,11 +7,14 @@ cd "$KERNEL_DIR" || exit 1
 
 EXTERNAL="$REPO_ROOT/scripts/external"
 
-# Drop ReSukiSU from resukisu-aosp (only its BPF/XDP backport is wanted), newest
-# first so each revert still has its context.
+# Drop BakaSU/ReSukiSU and NoMount from bakasu-aosp (only its BPF/XDP backport
+# is wanted), newest first so each revert still has its context.
 RESUKISU_REPO="https://github.com/bone-machine/android_kernel_samsung_sm7325_a52s_5g"
-echo "-- Removing ReSukiSU integration..."
+echo "-- Removing BakaSU/ReSukiSU and NoMount integration..."
 revert_commit \
+    "$RESUKISU_REPO/commit/a541a91af21e0b1ba81adeb93a61cb0654292d3f.patch" \
+    "$RESUKISU_REPO/commit/627198e1cbf03ba3db06f385fadb9feb26611193.patch" \
+    "$RESUKISU_REPO/commit/9effb8af6a8071bb83654ccc014e256074eb8e3a.patch" \
     "$RESUKISU_REPO/commit/398b1633f6dafdf2c891fab1d32c4526754e3fb1.patch" \
     "$RESUKISU_REPO/commit/299560a16e66ce82a84b54a8cc624f45ab7a31bd.patch" \
     "$RESUKISU_REPO/commit/af72a44a3ac6c0b1a57103da6f93d693bfe7a0c5.patch" \
@@ -19,37 +22,43 @@ revert_commit \
     "$RESUKISU_REPO/commit/aecde9f054d581df7114e9f952996e54fe012498.patch" \
     "$RESUKISU_REPO/commit/4e6198ac1aa13e0519b8819dbdbc985b06ee26f8.patch"
 
-# The ReSukiSU Kconfig block cannot be reverted as a patch any more: conf
-# rewrote it as a "# KernelSU" menu in the generated config, while the vendor
-# defconfig keeps the hand-written "# ReSukiSU" block.
-echo "-- Removing ReSukiSU defconfig flags..."
+# The BakaSU/ReSukiSU/NoMount Kconfig blocks cannot be reverted as a patch any
+# more: conf rewrote them as a "# KernelSU" menu in the generated config, while
+# the vendor defconfig keeps the hand-written "# BakaSU"/"# ReSukiSU" block.
+echo "-- Removing BakaSU/ReSukiSU and NoMount defconfig flags..."
 RESUKISU_CFGS=("$FINAL_DEFCONFIG" "arch/arm64/configs/$MAIN_DEFCONFIG")
 for cfg in "${RESUKISU_CFGS[@]}"; do
     [ -f "$cfg" ] || continue
     if grep -qx '# KernelSU' "$cfg" && grep -qx '# end of KernelSU' "$cfg"; then
         sed -i '/^# KernelSU$/,/^# end of KernelSU$/d' "$cfg"
     fi
-    if grep -qx '# ReSukiSU' "$cfg" &&
+    if grep -qxE '# (BakaSU|ReSukiSU)' "$cfg" &&
        grep -qx '# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set' "$cfg"; then
-        sed -i '/^# ReSukiSU$/,/^# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set$/d' "$cfg"
+        sed -i '/^# \(BakaSU\|ReSukiSU\)$/,/^# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set$/d' "$cfg"
     fi
     # catch symbols the ranges above did not cover
     sed -i -E \
         -e '/^CONFIG_KSU([=_A-Z0-9]|$)/d' \
         -e '/^# CONFIG_KSU([ _A-Z0-9]|$)/d' \
-        -e '/^# (end of )?(KernelSU|ReSukiSU)( |$)/d' "$cfg"
-    grep -q 'CONFIG_KSU' "$cfg" && { echo "-- ERROR: ReSukiSU defconfig flags remain in $cfg"; exit 1; }
+        -e '/^CONFIG_NOMOUNT([=_A-Z0-9]|$)/d' \
+        -e '/^# CONFIG_NOMOUNT([ _A-Z0-9]|$)/d' \
+        -e '/^# (end of )?(KernelSU|BakaSU|ReSukiSU|NoMount)( |$)/d' "$cfg"
+    grep -qE 'CONFIG_KSU|CONFIG_NOMOUNT' "$cfg" && { echo "-- ERROR: KSU/NoMount defconfig flags remain in $cfg"; exit 1; }
 done
 
-# 711b146 wires in the KernelSU submodule; the goodies ship their own, so drop
-# the gitlink, the symlink and both in-tree references.
-echo "-- Removing ReSukiSU driver glue..."
-rm -rf KernelSU
-rm -f drivers/kernelsu
+# 711b146 / 9effb8a wire in the KernelSU and NoMount submodules; the goodies
+# ship their own, so drop the gitlinks, symlinks and in-tree references.
+echo "-- Removing BakaSU/ReSukiSU and NoMount driver glue..."
+rm -rf KernelSU NoMount
+rm -f drivers/kernelsu fs/nomount
 sed -i '\|^source "drivers/kernelsu/Kconfig"$|d' drivers/Kconfig
 sed -i '\|^obj-$(CONFIG_KSU) += kernelsu/$|d' drivers/Makefile
-grep -qE 'drivers/kernelsu|kernelsu/' drivers/Kconfig drivers/Makefile && { echo "-- ERROR: ReSukiSU driver glue remains"; exit 1; }
-grep -q 'ReSukiSU\|KernelSU' .gitmodules && { echo "-- ERROR: ReSukiSU submodule entry remains"; exit 1; }
+sed -i '\|^source "fs/nomount/Kconfig"$|d' fs/Kconfig
+sed -i '\|^obj-$(CONFIG_NOMOUNT) += nomount/$|d' fs/Makefile
+sed -i '\|^# NoMount$|d' fs/Makefile
+grep -qE 'drivers/kernelsu|kernelsu/' drivers/Kconfig drivers/Makefile && { echo "-- ERROR: BakaSU/ReSukiSU driver glue remains"; exit 1; }
+grep -qE 'fs/nomount|nomount/' fs/Kconfig fs/Makefile && { echo "-- ERROR: NoMount glue remains"; exit 1; }
+grep -qE 'BakaSU|ReSukiSU|KernelSU|NoMount' .gitmodules && { echo "-- ERROR: KSU/NoMount submodule entry remains"; exit 1; }
 
 # Unlike Lineage's Makefile, this tree never adds -fintegrated-as for
 # LLVM_IAS=1, so as-version.sh probes the wrapped CC and Kconfig aborts with
