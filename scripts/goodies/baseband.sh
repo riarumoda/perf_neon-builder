@@ -5,10 +5,15 @@ BBG_SETUP_URI="https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main
 
 # Setup BBG
 cd $KERNEL_DIR
+if [ -f security/baseband_guard/Kconfig ] && grep -q 'baseband_guard/' security/Makefile; then
+    # A second copy would define CONFIG_BBG and the LSM twice.
+    echo "-- Baseband Guard: already in the tree, skipping the setup script"
+else
 echo "-- Baseband Guard: Running setup script..."
 curl -LSs --fail --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" "$BBG_SETUP_URI" | bash &> /dev/null || { echo "-- Fatal: BBG setup failed!"; exit 1; }
-echo "CONFIG_BBG=y" >> "$FINAL_DEFCONFIG"
 sed -i 's|^REPO_LINK :=.*|REPO_LINK := https://github.com/vc-teahouse/Baseband-guard|' Baseband-guard/Makefile
+fi
+echo "CONFIG_BBG=y" >> "$FINAL_DEFCONFIG"
 
 # Hook LSM if available
 if grep -q "#define DEFINE_LSM(lsm)" "include/linux/lsm_hooks.h" 2>/dev/null; then
@@ -22,7 +27,7 @@ if grep -q "#define DEFINE_LSM(lsm)" "include/linux/lsm_hooks.h" 2>/dev/null; th
 fi
 
 # BBG Quirks
-if grep -q "struct[[:space:]]\+task_security_struct[[:space:]]\+\*selinux_cred" "security/selinux/include/objsec.h" 2>/dev/null; then
+if [ -f security/baseband-guard/tracing/tracing.c ] && grep -q "struct[[:space:]]\+task_security_struct[[:space:]]\+\*selinux_cred" "security/selinux/include/objsec.h" 2>/dev/null; then
     echo "-- Removing duplicate task_security_struct definition..."
     sed -i '/static inline struct task_security_struct \*selinux_cred/,/[[:space:]]*}/d' security/baseband-guard/tracing/tracing.c
 fi
