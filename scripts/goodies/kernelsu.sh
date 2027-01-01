@@ -191,6 +191,7 @@ unstatic() {
 unstatic "security/selinux/selinuxfs.c" "ssize_t (\*write_op\[\])"
 unstatic "security/selinux/selinuxfs.c" "ssize_t (\*const write_op\[\])"
 unstatic "security/selinux/selinuxfs.c" "const struct file_operations sel_handle_status_ops"
+unstatic "security/selinux/selinuxfs.c" "const struct file_operations sel_sidtab_hash_stats_ops"
 unstatic "security/selinux/selinuxfs.c" "DEFINE_MUTEX(sel_mutex);"
 unstatic "security/selinux/ss/status.c" "struct page \*selinux_status_page;"
 unstatic "security/selinux/ss/status.c" "DEFINE_MUTEX(selinux_status_lock);"
