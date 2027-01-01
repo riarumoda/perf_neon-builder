@@ -114,6 +114,29 @@ done
 # selinux_hide_auto.c, so the setxattr hunk needs one line of fuzz to land.
 sed -i 's/--fuzz=0/--fuzz=1/g' "$lineage_hide_dir/selinux_hide_expand.sh"
 
+# BakaSU now resolves contexts through security_context_to_sid_live_fast()
+# instead of calling the backup-policy conversion directly in
+# my_write_context(). Teach the SELinux patcher the new guard anchor too.
+python3 - "$lineage_hide_dir/selinux_hide_expand.sh" <<'PY' || { echo "-- Fatal: could not adapt Lineage Hide SELinux patcher!"; rm -rf "$lineage_hide_dir"; exit 1; }
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+old_anchors = "CONTEXT_ANCHORS = (\n"
+new_anchors = (
+    "CONTEXT_ANCHORS = (\n"
+    '    "    length = security_context_to_sid_live_fast(buf, size, &sid);",\n'
+)
+if old_anchors not in src:
+    raise SystemExit("cannot find CONTEXT_ANCHORS in patcher")
+src = src.replace(old_anchors, new_anchors, 1)
+old_check = "        if CONTEXT_ANCHORS[0] not in context_anchors:\n"
+if old_check not in src:
+    raise SystemExit("cannot find context anchor check in patcher")
+src = src.replace(old_check, "        if not context_anchors:\n", 1)
+open(path, "w").write(src)
+PY
+
 # Device patch scripts already neutralize the dirty suffix with a bare ":",
 # and some trees (e.g. 6.12) use a marker format the upstream patcher does not
 # recognize. Skip just the setlocalversion scrub and keep the procfs patch.
