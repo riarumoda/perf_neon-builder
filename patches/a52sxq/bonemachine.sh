@@ -7,17 +7,14 @@ cd "$KERNEL_DIR" || exit 1
 
 EXTERNAL="$REPO_ROOT/scripts/external"
 
-# Drop BakaSU/ReSukiSU and NoMount from bakasu-aosp (only its BPF/XDP backport
-# is wanted), newest first so each revert still has its context.
+# Drop the ReSukiSU hooks/backports from bakasu-aosp (only its BPF/XDP
+# backport is wanted), newest first so each revert still has its context.
+# Submodule bumps (.gitmodules/gitlinks) and the upstream zip build scripts
+# are handled by hand below: patch(1) cannot reverse gitlink entries, and this
+# builder does not use the kernel tree's build_kernel_zip.sh.
 RESUKISU_REPO="https://github.com/bone-machine/android_kernel_samsung_sm7325_a52s_5g"
 echo "-- Removing BakaSU/ReSukiSU and NoMount integration..."
 revert_commit \
-    "$RESUKISU_REPO/commit/a541a91af21e0b1ba81adeb93a61cb0654292d3f.patch" \
-    "$RESUKISU_REPO/commit/627198e1cbf03ba3db06f385fadb9feb26611193.patch" \
-    "$RESUKISU_REPO/commit/9effb8af6a8071bb83654ccc014e256074eb8e3a.patch" \
-    "$RESUKISU_REPO/commit/398b1633f6dafdf2c891fab1d32c4526754e3fb1.patch" \
-    "$RESUKISU_REPO/commit/299560a16e66ce82a84b54a8cc624f45ab7a31bd.patch" \
-    "$RESUKISU_REPO/commit/af72a44a3ac6c0b1a57103da6f93d693bfe7a0c5.patch" \
     "$RESUKISU_REPO/commit/2054bf82fb43e04d53412876db20e0ae518d3c10.patch" \
     "$RESUKISU_REPO/commit/aecde9f054d581df7114e9f952996e54fe012498.patch" \
     "$RESUKISU_REPO/commit/4e6198ac1aa13e0519b8819dbdbc985b06ee26f8.patch"
@@ -42,15 +39,22 @@ for cfg in "${RESUKISU_CFGS[@]}"; do
         -e '/^# CONFIG_KSU([ _A-Z0-9]|$)/d' \
         -e '/^CONFIG_NOMOUNT([=_A-Z0-9]|$)/d' \
         -e '/^# CONFIG_NOMOUNT([ _A-Z0-9]|$)/d' \
+        -e '/^#NoMount([[:space:]]|$)/d' \
         -e '/^# (end of )?(KernelSU|BakaSU|ReSukiSU|NoMount)( |$)/d' "$cfg"
     grep -qE 'CONFIG_KSU|CONFIG_NOMOUNT' "$cfg" && { echo "-- ERROR: KSU/NoMount defconfig flags remain in $cfg"; exit 1; }
 done
 
 # 711b146 / 9effb8a wire in the KernelSU and NoMount submodules; the goodies
-# ship their own, so drop the gitlinks, symlinks and in-tree references.
+# ship their own, so drop the gitlinks, symlinks, .gitmodules entries and
+# in-tree references.
 echo "-- Removing BakaSU/ReSukiSU and NoMount driver glue..."
 rm -rf KernelSU NoMount
 rm -f drivers/kernelsu fs/nomount
+if [ -f .gitmodules ]; then
+    for sub in KernelSU NoMount; do
+        git config -f .gitmodules --remove-section "submodule.$sub" 2>/dev/null || true
+    done
+fi
 sed -i '\|^source "drivers/kernelsu/Kconfig"$|d' drivers/Kconfig
 sed -i '\|^obj-$(CONFIG_KSU) += kernelsu/$|d' drivers/Makefile
 sed -i '\|^source "fs/nomount/Kconfig"$|d' fs/Kconfig
